@@ -220,20 +220,22 @@ public final class RiftDungeonController {
         ServerLevel overworld = server.overworld();
         DungeonData data = DungeonData.get(server);
         BlockPos hub = data.riftPosition();
-        if (hub == null) return DungeonService.Result.fail("Configure d'abord le Rift au hub avec /guild rift set.");
-        if (!overworld.hasChunkAt(ground) || !overworld.hasChunkAt(hub))
-            return DungeonService.Result.fail("Le chunk du site ou du Rift n'est pas charge.");
-        RiftMechanismEntity mechanism = findMechanism(overworld, hub);
-        if (mechanism == null) {
+        // Without a hub Rift the portal simply opens at once (no more endless "configure the Rift" retries).
+        if (hub == null) return DungeonService.placePortal(server, ground);
+        overworld.getChunkAt(ground);
+        // The hub only animates the countdown: if its chunk is not loaded, the portal still opens.
+        RiftMechanismEntity mechanism = overworld.hasChunkAt(hub) ? findMechanism(overworld, hub) : null;
+        if (mechanism == null && overworld.hasChunkAt(hub)) {
             mechanism = CitizenGuildEntities.RIFT_MECHANISM.get().create(overworld);
-            if (mechanism == null) return DungeonService.Result.fail("Impossible de creer le mecanisme celeste.");
-            mechanism.moveTo(hub.getX() + 0.5D, hub.getY(), hub.getZ() + 0.5D, 0.0F, 0.0F);
-            if (!overworld.addFreshEntity(mechanism)) return DungeonService.Result.fail("Impossible d'ajouter le mecanisme au hub.");
+            if (mechanism != null) {
+                mechanism.moveTo(hub.getX() + 0.5D, hub.getY(), hub.getZ() + 0.5D, 0.0F, 0.0F);
+                if (!overworld.addFreshEntity(mechanism)) mechanism = null;
+            }
         }
-        mechanism.setCharging(true, 8.0F);
+        if (mechanism != null) mechanism.setCharging(true, 8.0F);
         pendingSite = ground.immutable();
         chargeStartedAt = overworld.getGameTime();
-        mechanismId = mechanism.getUUID();
+        mechanismId = mechanism == null ? null : mechanism.getUUID();
         server.getPlayerList().broadcastSystemMessage(Component.literal(
             "§6[Rift] §fLe gyroscope du hub entre en resonance ! Un donjon va s'ouvrir dans 20 secondes..."), false);
         return DungeonService.Result.ok("Le Rift du hub s'active. Ouverture du donjon dans 20 secondes.");
@@ -250,8 +252,9 @@ public final class RiftDungeonController {
         var mechanism = mechanismId == null ? null : overworld.getEntity(mechanismId);
         if (mechanism instanceof RiftMechanismEntity rift) rift.setIdleSpeed(1.0F);
         if (!result.ok()) {
-            if (mechanism != null) mechanism.discard();
+            if (mechanism instanceof RiftMechanismEntity rift) rift.setIdleSpeed(1.0F);
             mechanismId = null;
+            persistentData.setNextSpawnGameTime(overworld.getGameTime() + 20L * 5L);
             server.getPlayerList().broadcastSystemMessage(Component.literal("§c[Rift] §fLa formation du donjon a echoue : " + result.message()), false);
             return;
         }

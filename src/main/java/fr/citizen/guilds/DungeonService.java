@@ -55,6 +55,9 @@ public final class DungeonService {
         DungeonData data = DungeonData.get(server);
         int difficulty = overworld.random.nextInt(4);
         data.setRiftDifficulty(difficulty);
+        // The search may have run a while ago (Rift countdown): make sure the site is loaded again.
+        for (int dx = -16; dx <= 16; dx += 16) for (int dz = -16; dz <= 16; dz += 16)
+            overworld.getChunkAt(ground.offset(dx, 0, dz));
         if (!DungeonPortalStructure.place(overworld, ground, difficulty))
             return Result.fail("Impossible de construire la faille a cet endroit (terrain occupe ou non charge).");
         BlockPos gate = ground.above(2);
