@@ -138,6 +138,28 @@ public final class GuildCommands {
                         DungeonData.get(c.getSource().getServer()).setRewardJade(amount);
                         return ok(c.getSource(), "Recompense de donjon definie a " + amount + " minerai(s) de Pierre de Jade par survivant.");
                     })))
+                .then(Commands.literal("theme").requires(source -> source.hasPermission(2))
+                    .executes(c -> {
+                        DungeonData data = DungeonData.get(c.getSource().getServer());
+                        String forced = data.forcedTheme() < 0 ? "aleatoire" : DungeonArena.THEME_KEYS[data.forcedTheme()];
+                        return ok(c.getSource(), "Theme actuel : " + DungeonArena.THEME_NAMES[data.dungeonTheme()]
+                            + " | Prochaine expedition : " + forced + ". Choix : bibliotheque, chateau, sanctuaire, cathedrale, aleatoire.");
+                    })
+                    .then(Commands.argument("theme", StringArgumentType.word())
+                        .suggests((c, b) -> { for (String k : DungeonArena.THEME_KEYS) b.suggest(k); b.suggest("aleatoire"); return b.buildFuture(); })
+                        .executes(c -> {
+                            String key = StringArgumentType.getString(c, "theme").toLowerCase(java.util.Locale.ROOT);
+                            DungeonData data = DungeonData.get(c.getSource().getServer());
+                            if (key.equals("aleatoire") || key.equals("random")) {
+                                data.setForcedTheme(-1);
+                                return ok(c.getSource(), "Chaque expedition aura un theme aleatoire.");
+                            }
+                            for (int i = 0; i < DungeonArena.THEME_KEYS.length; i++) if (DungeonArena.THEME_KEYS[i].equals(key)) {
+                                data.setForcedTheme(i);
+                                return ok(c.getSource(), "Les prochaines expeditions auront lieu dans : " + DungeonArena.THEME_NAMES[i] + ".");
+                            }
+                            return fail(c.getSource(), "Theme inconnu. Choix : bibliotheque, chateau, sanctuaire, cathedrale, aleatoire.");
+                        })))
                 .then(Commands.literal("spawnnow").requires(source -> source.hasPermission(2)).executes(c ->
                     result(c.getSource(), DungeonService.spawnNow(c.getSource().getServer()))))
                 .then(Commands.literal("autostatus").executes(c ->

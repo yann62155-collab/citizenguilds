@@ -26,6 +26,9 @@ public final class DungeonData extends SavedData {
     private long fractureStartedAt = 0L;
     private boolean fractureActive = false;
     private int riftDifficulty = 0;
+    private int dungeonTheme = 0;
+    private int forcedTheme = -1;
+    private boolean arenaComplete = false;
 
     public static DungeonData get(MinecraftServer server) {
         return server.overworld().getDataStorage().computeIfAbsent(
@@ -50,6 +53,9 @@ public final class DungeonData extends SavedData {
         data.fractureStartedAt = tag.getLong("fractureStartedAt");
         data.fractureActive = tag.getBoolean("fractureActive");
         data.riftDifficulty = Math.max(0, Math.min(3, tag.getInt("riftDifficulty")));
+        data.dungeonTheme = Math.floorMod(tag.getInt("dungeonTheme"), DungeonArena.THEME_COUNT);
+        data.forcedTheme = tag.contains("forcedTheme") ? tag.getInt("forcedTheme") : -1;
+        data.arenaComplete = tag.getBoolean("arenaComplete");
         if (tag.getBoolean("hasSite")) data.lastSite = new BlockPos(tag.getInt("siteX"), tag.getInt("siteY"), tag.getInt("siteZ"));
         return data;
     }
@@ -72,6 +78,9 @@ public final class DungeonData extends SavedData {
         tag.putLong("fractureStartedAt", fractureStartedAt);
         tag.putBoolean("fractureActive", fractureActive);
         tag.putInt("riftDifficulty", riftDifficulty);
+        tag.putInt("dungeonTheme", dungeonTheme);
+        tag.putInt("forcedTheme", forcedTheme);
+        tag.putBoolean("arenaComplete", arenaComplete);
         tag.putBoolean("hasSite", lastSite != null);
         if (lastSite != null) {
             tag.putInt("siteX", lastSite.getX());
@@ -96,6 +105,20 @@ public final class DungeonData extends SavedData {
     public long fractureStartedAt() { return fractureStartedAt; }
     public boolean fractureActive() { return fractureActive; }
     public void setFractureActive(boolean active, long startedAt) { fractureActive = active; if (active) fractureStartedAt = startedAt; setDirty(); }
+    public int dungeonTheme() { return dungeonTheme; }
+    public void setDungeonTheme(int theme) { dungeonTheme = Math.floorMod(theme, DungeonArena.THEME_COUNT); setDirty(); }
+    /** -1 = random theme for each expedition. */
+    public int forcedTheme() { return forcedTheme; }
+    public void setForcedTheme(int theme) { forcedTheme = theme < 0 ? -1 : Math.floorMod(theme, DungeonArena.THEME_COUNT); setDirty(); }
+    /** Picks the theme of the next expedition: the forced one, otherwise a random one different from the last. */
+    public int pickNextTheme(net.minecraft.util.RandomSource random) {
+        int next = forcedTheme >= 0 ? forcedTheme
+            : Math.floorMod(dungeonTheme + 1 + random.nextInt(DungeonArena.THEME_COUNT - 1), DungeonArena.THEME_COUNT);
+        setDungeonTheme(next);
+        return next;
+    }
+    public boolean arenaComplete() { return arenaComplete; }
+    public void setArenaComplete(boolean complete) { if (arenaComplete != complete) { arenaComplete = complete; setDirty(); } }
     public int riftDifficulty() { return riftDifficulty; }
     public void setRiftDifficulty(int difficulty) { riftDifficulty = Math.max(0, Math.min(3, difficulty)); setDirty(); }
     public void setFractureDeformationPercent(int percent) { fractureDeformationPercent = Math.max(0, Math.min(100, percent)); setDirty(); }

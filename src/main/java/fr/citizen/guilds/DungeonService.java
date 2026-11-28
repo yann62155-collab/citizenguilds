@@ -114,14 +114,19 @@ public final class DungeonService {
         if (!isPortalPresent(server)) return Result.fail("Aucune porte de donjon n'est ouverte pour le moment.");
         BlockPos site = data.lastSite();
         server.overworld().getChunkAt(site);
+        int previousTheme = data.dungeonTheme();
+        int theme = data.pickNextTheme(server.overworld().random);
         ServerLevel dungeon = DungeonArena.prepare(server);
+        if (dungeon == null) data.setDungeonTheme(previousTheme);
         if (dungeon == null) return Result.fail("Le monde du donjon est indisponible (redemarre le serveur apres la mise a jour).");
         if (!session.start(guild.id, guild.name, site)) return Result.fail("Impossible de demarrer l'expedition.");
         session.setStartedGameTime(now(server));
         lastActivityGameTime = now(server);
         GuildSavedData.get(server).recordDungeonStart(guild.id);
+        DungeonAmbience.reset();
         broadcast(server, "§6[Donjon] §fLa guilde §e" + guild.name + "§f a ouvert la porte en X " + site.getX()
             + ", Y " + site.getY() + ", Z " + site.getZ() + ". Ses membres peuvent la rejoindre.");
+        broadcast(server, "§8[Donjon] §7§oDerriere la porte : " + DungeonAmbience.themeTitle(theme) + "...");
         return Result.ok("Expedition ouverte pour " + guild.name + ".");
     }
 
@@ -133,6 +138,7 @@ public final class DungeonService {
         BlockPos site = session.site();
         ServerLevel dungeon = server.getLevel(CitizenDimensions.DUNGEON);
         if (dungeon != null) session.removeActiveMobs(dungeon);
+        DungeonAmbience.onSessionEnd(dungeon);
         ServerLevel overworld = server.overworld();
         BlockPos exit = exitPosition(overworld, site);
         if (dungeon != null) {

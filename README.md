@@ -53,6 +53,23 @@ Le système de donjon utilise une dimension dédiée `citizenguilds:dungeon` (re
 5. Une porte que personne n'utilise se referme après 2 heures. Une expédition abandonnée (personne dans le donjon pendant 10 min, ou personne entré après 5 min) est fermée automatiquement.
 
 ### Commandes administrateur
+### Les quatre donjons (instances géantes)
+
+Chaque expédition tire un des quatre lieux du massacre (jamais deux fois de suite le même) :
+
+| Thème | Salles |
+|---|---|
+| **Bibliothèque des Mille Veilles** (`bibliotheque`) | Vestibule des Scribes, Salle des Copistes, Rayonnages Interdits, Grand Scriptorium |
+| **Château de Valmorne** (`chateau`) | Cour d'Honneur, Salle du Banquet, Salle des Gardes, Salle du Trône |
+| **Sanctuaire des Larmes** (`sanctuaire`) | Parvis des Pèlerins, Bassin des Offrandes, Nef des Pèlerins, Cœur du Sanctuaire |
+| **Cathédrale de l'Aube Cendrée** (`cathedrale`) | Narthex, Nef, Transept, Chœur |
+
+- Plan commun d'environ 55 × 230 blocs : hall d'entrée, trois grandes salles (16, 18 et 24 blocs de haut) reliées par des galeries, une herse fermée entre chaque salle qui s'ouvre quand la vague est vaincue.
+- Une vague ne se lève que lorsque le groupe entre dans sa salle ; vague 2 avec les dalles piégées, vague 3 = boss.
+- Construction progressive (quelques millisecondes par tick) : le serveur ne gèle pas ; si le serveur redémarre pendant la construction, elle reprend.
+- **Bande son de l'histoire** (sons vanilla, compatible joueurs console/Geyser, sans pack de ressources) : récit du massacre en titres et dans le chat à chaque salle, scène sonore à l'entrée (alarme, portes enfoncées, cris, gens qui fuient en courant, pleurs, battements de cœur), échos aléatoires de cris, sanglots et chuchotements, ambiance propre au lieu (feu et pages, chaînes et épées, gouttes d'eau, cloches), complainte lente aux blocs musicaux et disque « 11 » dans la salle du boss.
+- `/guild dungeon theme` : voir le thème ; `/guild dungeon theme <bibliotheque|chateau|sanctuaire|cathedrale|aleatoire>` : imposer le lieu des prochaines expéditions.
+
 - `/guild dungeon autostatus` : état du cycle automatique et raison du dernier échec de recherche.
 - `/guild dungeon spawnnow` : fait apparaître une porte tout de suite.
 - `/guild dungeon autoscan true|false`, `/guild dungeon interval <minutes>`, `/guild dungeon reward <quantite>`.
