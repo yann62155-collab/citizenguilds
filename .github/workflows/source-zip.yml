@@ -1,0 +1,16 @@
+name: Package CitizenGuilds source
+on:
+  pull_request:
+  workflow_dispatch:
+jobs:
+  source-zip:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create source archive
+        run: |
+          git archive --format=zip --prefix=citizenguilds-source/ HEAD -o citizenguilds-source.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: citizenguilds-source
+          path: citizenguilds-source.zip
