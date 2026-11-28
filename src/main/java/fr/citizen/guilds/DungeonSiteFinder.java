@@ -2,6 +2,7 @@ package fr.citizen.guilds;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.nio.file.Files;
@@ -23,9 +24,8 @@ import net.minecraft.world.level.storage.LevelResource;
  * Searches a natural surface spot for the portal monument. It never modifies the terrain itself.
  *
  * Search order:
- *  1. around online Overworld players located in (or near) the allowed dungeon zone (already loaded chunks);
- *  2. if nobody is there, a few random spots inside the zone whose chunks already exist on disk
- *     (the chunks are loaded, never generated), so the portal can appear even when nobody is nearby.
+ *  from the minimum coordinates outwards, through the chunks that already exist on disk;
+ *  only if none of them is usable, a few chunks are generated right at the minimum coordinates.
  */
 public final class DungeonSiteFinder {
     private static final double PLAYER_DISTANCE = 40.0D;
@@ -36,57 +36,127 @@ public final class DungeonSiteFinder {
 
     private record Candidate(BlockPos pos, int score) {}
 
+    private static final int MAX_CHUNKS_PER_PASS = 64;
+    private static final int MAX_GENERATED_CHUNKS = 9;
+
     /**
-     * Search generated region files first, then sample existing chunks from them.
-     * This avoids random misses across the enormous world border and never uses
-     * an administrator/player position as the search origin.
+     * Finds a portal site starting from the minimum coordinates (X/Z min) and moving outwards:
+     * the nearest already-generated chunks are examined first, column by column, so the first
+     * attempt succeeds whenever a usable spot exists.
+     *
+     * Pass 1: ideal natural spot. Pass 2: any solid, dry, roughly level ground (minimum Y respected).
+     * Pass 3: same, ignoring the minimum Y. Last resort: generate a few chunks right at the minimum.
      */
     public static Search findAuto(ServerLevel level, DungeonData data) {
         RandomSource random = level.getRandom();
         List<ChunkPos> generated = listGeneratedChunks(level, data);
-        if (generated.isEmpty()) {
-            return new Search(null, "Aucun chunk deja genere trouve au-dela de X>=" + data.minX()
-                + ", Z>=" + data.minZ() + ". Explore la carte dans cette zone avant le prochain essai.");
+        final int ox = data.minX(), oz = data.minZ();
+        generated.sort(Comparator.comparingLong(c -> distanceSq(c, ox, oz)));
+        String[] notes = {"Site naturel choisi au plus pres des coordonnees minimum.",
+            "Site choisi au plus pres des coordonnees minimum (terrain moins plat accepte).",
+            "Site choisi au plus pres des coordonnees minimum, sous le Y minimum (aucun terrain plus haut libre)."};
+        for (int pass = 0; pass < 3; pass++) {
+            List<BlockPos> found = new ArrayList<>();
+            int scanned = 0;
+            for (ChunkPos chunk : generated) {
+                if (scanned++ >= MAX_CHUNKS_PER_PASS) break;
+                if (!ensureLoaded(level, chunk)) continue;
+                BlockPos site = scanChunk(level, data, chunk, pass);
+                if (site != null && (found.add(site) && found.size() >= 3)) break;
+            }
+            if (!found.isEmpty()) return new Search(found.get(random.nextInt(found.size())), notes[pass]);
         }
-        Collections.shuffle(generated, new java.util.Random(random.nextLong()));
-        Candidate best = null;
-        int tested = 0;
-        for (ChunkPos center : generated) {
-            if (tested++ >= 256) break;
-            // Load only the already-generated 3x3 neighbourhood. Missing chunks are skipped.
-            boolean footprintReady = true;
-            for (int cx = center.x - 1; cx <= center.x + 1 && footprintReady; cx++) {
-                for (int cz = center.z - 1; cz <= center.z + 1; cz++) {
-                    ChunkPos neighbour = new ChunkPos(cx, cz);
-                    if (!chunkExistsOnDisk(level, neighbour)) {
-                        footprintReady = false;
-                        break;
+        // Nothing usable among existing chunks: generate a few chunks right at the minimum coordinates.
+        int baseX = Math.floorDiv(data.minX(), 16) + (Math.floorMod(data.minX(), 16) > 2 ? 1 : 0);
+        int baseZ = Math.floorDiv(data.minZ(), 16) + (Math.floorMod(data.minZ(), 16) > 2 ? 1 : 0);
+        int created = 0;
+        for (int ring = 0; ring <= 3 && created < MAX_GENERATED_CHUNKS; ring++) {
+            for (int dx = 0; dx <= ring && created < MAX_GENERATED_CHUNKS; dx++) {
+                for (int dz = 0; dz <= ring && created < MAX_GENERATED_CHUNKS; dz++) {
+                    if (Math.max(dx, dz) != ring) continue;
+                    ChunkPos chunk = new ChunkPos(baseX + dx * 2, baseZ + dz * 2);
+                    if (!insideBorder(level, chunk)) continue;
+                    level.getChunk(chunk.x, chunk.z);
+                    created++;
+                    for (int pass = 1; pass < 3; pass++) {
+                        BlockPos site = scanChunk(level, data, chunk, pass);
+                        if (site != null) return new Search(site, "Site cree directement aux coordonnees minimum (zone encore inexploree).");
                     }
-                    if (!level.hasChunk(cx, cz)) level.getChunk(cx, cz);
                 }
             }
-            if (!footprintReady) continue;
+        }
+        return new Search(null, "Aucun sol sec et libre trouve pres de X=" + data.minX() + ", Z=" + data.minZ()
+            + " (ocean, lave ou zone protegee ?). Change les coordonnees avec /guild dungeon min.");
+    }
 
-            Candidate candidate = searchAround(level, data, center.getMiddleBlockX(),
-                center.getMiddleBlockZ(), 0, 72, 160, null);
-            best = better(best, candidate);
-            if (candidate != null && candidate.score >= 3) {
-                return new Search(candidate.pos,
-                    "Site choisi aleatoirement parmi les chunks deja generes, sans utiliser la position des joueurs.");
-            }
-        }
-        if (best != null) {
-            return new Search(best.pos,
-                "Site choisi aleatoirement parmi les chunks deja generes, sans utiliser la position des joueurs.");
-        }
-        return new Search(null, "Chunks generes trouves, mais aucun terrain naturel assez plat, libre et a plus de "
-            + (int)PLAYER_DISTANCE + " blocs des joueurs. La recherche sera relancee.");
+    private static long distanceSq(ChunkPos chunk, int x, int z) {
+        long dx = chunk.getMiddleBlockX() - (long) x;
+        long dz = chunk.getMiddleBlockZ() - (long) z;
+        return dx * dx + dz * dz;
+    }
+
+    private static boolean insideBorder(ServerLevel level, ChunkPos chunk) {
+        var border = level.getWorldBorder();
+        return chunk.getMinBlockX() > border.getMinX() + 16 && chunk.getMaxBlockX() < border.getMaxX() - 16
+            && chunk.getMinBlockZ() > border.getMinZ() + 16 && chunk.getMaxBlockZ() < border.getMaxZ() - 16;
+    }
+
+    /** Loads an existing chunk from disk (never generates one). */
+    private static boolean ensureLoaded(ServerLevel level, ChunkPos chunk) {
+        if (level.hasChunk(chunk.x, chunk.z)) return true;
+        if (!chunkExistsOnDisk(level, chunk)) return false;
+        level.getChunk(chunk.x, chunk.z);
+        return level.hasChunk(chunk.x, chunk.z);
     }
 
     /**
-     * Enumerate existing Overworld region files and randomly sample their chunk
-     * coordinates. Region files can contain empty slots; chunkExistsOnDisk filters
-     * those without causing generation.
+     * Tests the columns of one chunk. Columns stay 2 blocks away from the chunk edges so the
+     * 5x5 checks never need a neighbouring chunk.
+     */
+    private static BlockPos scanChunk(ServerLevel level, DungeonData data, ChunkPos chunk, int pass) {
+        BlockPos best = null;
+        int bestScore = -1;
+        for (int lx = 2; lx <= 13; lx += 2) {
+            for (int lz = 2; lz <= 13; lz += 2) {
+                int x = chunk.getMinBlockX() + lx;
+                int z = chunk.getMinBlockZ() + lz;
+                int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
+                BlockPos feet = new BlockPos(x, y, z);
+                boolean ok = pass == 0
+                    ? isSafeSite(level, feet, data.minX(), data.minY(), data.minZ(), null)
+                    : isUsableSite(level, feet, data.minX(), pass == 1 ? data.minY() : level.getMinBuildHeight() + 1, data.minZ());
+                if (!ok || !DungeonPortalStructure.canBuild(level, feet, 0)) continue;
+                if (pass > 0) return feet;
+                int score = shelterScore(level, x, z, y);
+                if (score >= 3) return feet;
+                if (score > bestScore) { bestScore = score; best = feet; }
+            }
+        }
+        return best;
+    }
+
+    /** Relaxed check: dry solid ground, the 3 blocks of the portal base within 1 block of each other. */
+    private static boolean isUsableSite(ServerLevel level, BlockPos feet, int minX, int minY, int minZ) {
+        int x = feet.getX(), y = feet.getY(), z = feet.getZ();
+        if (x < minX || z < minZ || y < minY || y >= level.getMaxBuildHeight() - 8) return false;
+        if (!level.getWorldBorder().isWithinBounds(feet)) return false;
+        if (!isOpen(level.getBlockState(feet)) || !isOpen(level.getBlockState(feet.above()))
+            || !isOpen(level.getBlockState(feet.above(2)))) return false;
+        BlockPos below = feet.below();
+        BlockState ground = level.getBlockState(below);
+        if (!ground.getFluidState().isEmpty() || ground.is(BlockTags.LEAVES) || ground.is(BlockTags.LOGS)
+            || ground.getCollisionShape(level, below).isEmpty()) return false;
+        for (int dx = -1; dx <= 1; dx += 2) {
+            int h = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x + dx, z);
+            if (Math.abs(h - y) > 1) return false;
+        }
+        if (nearAnyPlayer(level, feet, PLAYER_DISTANCE, null)) return false;
+        return !DungeonProtection.isProtectedArea(level, feet);
+    }
+
+    /**
+     * Lists every generated chunk slot of the Overworld region files inside the dungeon zone
+     * (region headers only: nothing is loaded or generated here).
      */
     private static List<ChunkPos> listGeneratedChunks(ServerLevel level, DungeonData data) {
         List<ChunkPos> result = new ArrayList<>();
@@ -97,7 +167,7 @@ public final class DungeonSiteFinder {
         int maxRegionX = Math.floorDiv((int)Math.floor(level.getWorldBorder().getMaxX()), 512);
         int maxRegionZ = Math.floorDiv((int)Math.floor(level.getWorldBorder().getMaxZ()), 512);
         try (Stream<Path> files = Files.list(regionDir)) {
-            files.filter(path -> path.getFileName().toString().matches("r.-?\\d+.-?\\d+\\.mca"))
+            files.filter(path -> path.getFileName().toString().matches("r\\.-?\\d+\\.-?\\d+\\.mca"))
                 .forEach(path -> {
                     String[] parts = path.getFileName().toString().split("\\.");
                     if (parts.length != 4) return;
@@ -105,34 +175,18 @@ public final class DungeonSiteFinder {
                         int rx = Integer.parseInt(parts[1]);
                         int rz = Integer.parseInt(parts[2]);
                         if (rx < minRegionX || rz < minRegionZ || rx > maxRegionX || rz > maxRegionZ) return;
-                        int baseX = rx * 32;
-                        int baseZ = rz * 32;
-                        // Read the region header (4 KiB): non-zero location entries are generated chunk slots.
-                        // This avoids issuing 1024 asynchronous NBT reads for every region file.
-                        List<Integer> slots = new ArrayList<>(128);
                         try (java.io.RandomAccessFile region = new java.io.RandomAccessFile(path.toFile(), "r")) {
                             if (region.length() < 4096L) return;
+                            byte[] header = new byte[4096];
+                            region.readFully(header);
                             for (int slot = 0; slot < 1024; slot++) {
-                                region.seek(slot * 4L);
-                                if (region.readInt() != 0) slots.add(slot);
-                            }
-                        }
-                        Collections.shuffle(slots, new java.util.Random(level.getRandom().nextLong()));
-                        int foundInRegion = 0;
-                        for (int slot : slots) {
-                            int cx = baseX + (slot & 31);
-                            int cz = baseZ + (slot >>> 5);
-                            int blockX = cx * 16 + 8;
-                            int blockZ = cz * 16 + 8;
-                            if (blockX < data.minX() + 8 || blockZ < data.minZ() + 8) continue;
-                            if (blockX < level.getWorldBorder().getMinX() + 32
-                                || blockX > level.getWorldBorder().getMaxX() - 32
-                                || blockZ < level.getWorldBorder().getMinZ() + 32
-                                || blockZ > level.getWorldBorder().getMaxZ() - 32) continue;
-                            ChunkPos pos = new ChunkPos(cx, cz);
-                            if (chunkExistsOnDisk(level, pos)) {
+                                int i = slot * 4;
+                                if (header[i] == 0 && header[i + 1] == 0 && header[i + 2] == 0 && header[i + 3] == 0) continue;
+                                ChunkPos pos = new ChunkPos(rx * 32 + (slot & 31), rz * 32 + (slot >>> 5));
+                                // The whole usable chunk area must be inside the zone and the world border.
+                                if (pos.getMinBlockX() + 2 < data.minX() || pos.getMinBlockZ() + 2 < data.minZ()) continue;
+                                if (!insideBorder(level, pos)) continue;
                                 result.add(pos);
-                                if (++foundInRegion >= 24) break;
                             }
                         }
                     } catch (NumberFormatException | java.io.IOException ignored) {
