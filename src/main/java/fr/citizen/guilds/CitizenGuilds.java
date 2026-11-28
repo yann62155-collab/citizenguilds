@@ -11,5 +11,6 @@ public final class CitizenGuilds {
         CitizenJadeItems.ARMOR_MATERIALS.register(modBus);
         CitizenDungeonBlocks.BLOCKS.register(modBus);
         CitizenGuildEntities.ENTITY_TYPES.register(modBus);
+        CitizenSounds.SOUNDS.register(modBus);
     }
 }
