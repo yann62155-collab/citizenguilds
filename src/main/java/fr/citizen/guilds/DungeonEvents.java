@@ -37,6 +37,14 @@ public final class DungeonEvents {
             LOGGER.error("CITIZEN_DUNGEON_DIMENSION_MISSING - data pack dimension was not registered");
         } else {
             LOGGER.info("CITIZEN_DUNGEON_DIMENSION_LOADED - dedicated instance is ready");
+            MinecraftServer server = event.getServer();
+            DungeonSessionData session = DungeonSessionData.get(server);
+            if (session.active() && !DungeonData.get(server).arenaComplete()) {
+                // The server stopped while the dungeon was being built: finish it, keeping cleared portcullis open.
+                int openDoors = session.finished() ? 2 : Math.max(0, Math.min(2, session.wave() - 1));
+                DungeonArena.resume(server, openDoors);
+                LOGGER.info("CITIZEN_DUNGEON_REBUILD - interrupted construction resumed");
+            }
         }
     }
 
@@ -85,6 +93,7 @@ public final class DungeonEvents {
         if (session.aliveCount() == 0) {
             ServerLevel dungeon = player.getServer().getLevel(CitizenDimensions.DUNGEON);
             if (dungeon != null) session.removeActiveMobs(dungeon);
+            if (dungeon != null) DungeonAmbience.onDefeat(player.getServer(), dungeon);
             GuildSavedData.get(player.getServer()).recordDungeonFailure(session.guildId());
             session.finish(false);
             player.getServer().getPlayerList().broadcastSystemMessage(
@@ -122,17 +131,23 @@ public final class DungeonEvents {
         if (level == null || session.site() == null || session.participantCount() == 0) return;
         if (session.aliveCount() == 0) {
             session.removeActiveMobs(level);
+            DungeonAmbience.onDefeat(server, level);
             GuildSavedData.get(server).recordDungeonFailure(session.guildId());
             session.finish(false);
             server.getPlayerList().broadcastSystemMessage(Component.literal("§c[Donjon] Tous les aventuriers ont ete elimines."), false);
             return;
         }
         if (!atLeastOneInside) return;
+        DungeonAmbience.tickSecond(server, session, level);
 
         if (session.wavePending()) {
+            // A wave only rises when the group walks into its room (and once the room is fully built).
+            int target = Math.max(1, session.wave());
+            if (!DungeonArena.isReady() || !anyParticipantInRoom(server, level, session, target)) return;
             if (session.wave() == 0) session.nextWave();
-            List<String> spawned = spawnWave(level, DungeonArena.waveCenter(session.wave()), session.wave());
+            List<String> spawned = spawnWave(level, session.wave());
             session.setWaveMobs(spawned);
+            DungeonAmbience.onWaveStart(server, level, session.wave());
             server.getPlayerList().broadcastSystemMessage(
                 Component.literal("§6[Donjon] §fVague " + session.wave() + "/3 : " + spawned.size() + " adversaire(s) apparaissent."), false);
             if (spawned.isEmpty()) {
@@ -148,9 +163,11 @@ public final class DungeonEvents {
         else trapCounter = 0;
         if (remaining > 0) return;
         if (session.wave() < 3) {
+            int cleared = session.wave();
             session.nextWave();
+            DungeonAmbience.onDoorOpened(server, level, DungeonArena.openDoor(level, cleared));
             server.getPlayerList().broadcastSystemMessage(
-                Component.literal("§e[Donjon] Vague terminee. La prochaine approche..."), false);
+                Component.literal("§e[Donjon] Vague terminee. La herse s'ouvre : avancez vers la salle suivante..."), false);
             return;
         }
         completeVictory(server, session);
@@ -168,43 +185,49 @@ public final class DungeonEvents {
         }
     }
 
-    private static List<String> spawnWave(ServerLevel level, BlockPos site, int wave) {
+    private static boolean anyParticipantInRoom(MinecraftServer server, ServerLevel level, DungeonSessionData session, int room) {
+        for (String uuid : session.livingParticipantIds()) {
+            ServerPlayer player = DungeonService.online(server, uuid);
+            if (player != null && player.serverLevel() == level && DungeonArena.roomAt(player.blockPosition()) == room) return true;
+        }
+        return false;
+    }
+
+    private static List<String> spawnWave(ServerLevel level, int wave) {
         List<String> ids = new ArrayList<>();
-        int localX = Math.floorMod(site.getX(), 16);
-        int localZ = Math.floorMod(site.getZ(), 16);
-        int sx = localX < 8 ? 1 : -1;
-        int sz = localZ < 8 ? 1 : -1;
-        int[][] offsets = {{sx * 2, 0}, {0, sz * 2}, {sx * 3, sz * 2}, {sx * 2, sz * 3}, {sx * 3, sz * 3}, {sx, sz * 4}};
         int difficulty = DungeonData.get(level.getServer()).riftDifficulty();
         if (wave == 1) {
-            List<EntityType<? extends Mob>> easy = List.of(EntityType.ZOMBIE, EntityType.SKELETON, EntityType.SPIDER, EntityType.ZOMBIE);
-            List<EntityType<? extends Mob>> medium = List.of(EntityType.PILLAGER, EntityType.HUSK, EntityType.SPIDER, EntityType.STRAY);
-            List<EntityType<? extends Mob>> hard = List.of(EntityType.VINDICATOR, EntityType.STRAY, EntityType.PILLAGER, EntityType.CAVE_SPIDER);
-            List<EntityType<? extends Mob>> extreme = List.of(EntityType.EVOKER, EntityType.VINDICATOR, EntityType.WITCH, EntityType.VINDICATOR);
+            List<EntityType<? extends Mob>> easy = List.of(EntityType.ZOMBIE, EntityType.SKELETON, EntityType.SPIDER, EntityType.ZOMBIE, EntityType.SKELETON, EntityType.ZOMBIE);
+            List<EntityType<? extends Mob>> medium = List.of(EntityType.PILLAGER, EntityType.HUSK, EntityType.SPIDER, EntityType.STRAY, EntityType.HUSK, EntityType.PILLAGER);
+            List<EntityType<? extends Mob>> hard = List.of(EntityType.VINDICATOR, EntityType.STRAY, EntityType.PILLAGER, EntityType.CAVE_SPIDER, EntityType.VINDICATOR, EntityType.STRAY);
+            List<EntityType<? extends Mob>> extreme = List.of(EntityType.EVOKER, EntityType.VINDICATOR, EntityType.WITCH, EntityType.VINDICATOR, EntityType.PILLAGER, EntityType.VINDICATOR);
             List<EntityType<? extends Mob>> selected = difficulty == 0 ? easy : difficulty == 1 ? medium : difficulty == 2 ? hard : extreme;
-            for (int i = 0; i < 4; i++) addMob(level, site, selected.get(i), offsets[i], false, ids);
+            List<BlockPos> points = DungeonArena.spawnPoints(level, wave, selected.size());
+            for (int i = 0; i < selected.size(); i++) addMob(level, points.get(i), selected.get(i), false, ids);
         } else if (wave == 2) {
             List<EntityType<? extends Mob>> selected = switch (difficulty) {
-                case 0 -> List.of(EntityType.ZOMBIE, EntityType.SKELETON, EntityType.HUSK, EntityType.SPIDER);
-                case 1 -> List.of(EntityType.PILLAGER, EntityType.VINDICATOR, EntityType.STRAY, EntityType.CAVE_SPIDER);
-                case 2 -> List.of(EntityType.VINDICATOR, EntityType.EVOKER, EntityType.PILLAGER, EntityType.WITCH);
-                default -> List.of(EntityType.EVOKER, EntityType.WITCH, EntityType.VINDICATOR, EntityType.VINDICATOR);
+                case 0 -> List.of(EntityType.ZOMBIE, EntityType.SKELETON, EntityType.HUSK, EntityType.SPIDER, EntityType.SKELETON);
+                case 1 -> List.of(EntityType.PILLAGER, EntityType.VINDICATOR, EntityType.STRAY, EntityType.CAVE_SPIDER, EntityType.PILLAGER);
+                case 2 -> List.of(EntityType.VINDICATOR, EntityType.EVOKER, EntityType.PILLAGER, EntityType.WITCH, EntityType.VINDICATOR);
+                default -> List.of(EntityType.EVOKER, EntityType.WITCH, EntityType.VINDICATOR, EntityType.VINDICATOR, EntityType.EVOKER);
             };
-            for (int i = 0; i < selected.size(); i++) addMob(level, site, selected.get(i), offsets[i], false, ids);
-            addMiniBoss(level, site, difficulty, offsets[5], ids);
+            List<BlockPos> points = DungeonArena.spawnPoints(level, wave, selected.size() + 1);
+            for (int i = 0; i < selected.size(); i++) addMob(level, points.get(i), selected.get(i), false, ids);
+            addMiniBoss(level, points.get(selected.size()), difficulty, ids);
         } else if (wave == 3) {
-            addRiftBoss(level, site, difficulty, offsets[0], ids);
-            addMob(level, site, difficulty >= 2 ? EntityType.EVOKER : EntityType.VINDICATOR, offsets[2], false, ids);
-            addMob(level, site, difficulty >= 1 ? EntityType.VINDICATOR : EntityType.SKELETON, offsets[4], false, ids);
+            List<BlockPos> points = DungeonArena.spawnPoints(level, wave, 5);
+            addRiftBoss(level, DungeonArena.spawnPoints(level, wave, 1).get(0), difficulty, ids);
+            addMob(level, points.get(1), difficulty >= 2 ? EntityType.EVOKER : EntityType.VINDICATOR, false, ids);
+            addMob(level, points.get(2), difficulty >= 1 ? EntityType.VINDICATOR : EntityType.SKELETON, false, ids);
+            addMob(level, points.get(3), difficulty >= 1 ? EntityType.PILLAGER : EntityType.ZOMBIE, false, ids);
         }
         return ids;
     }
 
-    private static void addMiniBoss(ServerLevel level, BlockPos site, int difficulty, int[] offset, List<String> ids) {
+    private static void addMiniBoss(ServerLevel level, BlockPos spawn, int difficulty, List<String> ids) {
         EntityType<? extends Mob> type = difficulty >= 2 ? EntityType.VINDICATOR : EntityType.PILLAGER;
-        BlockPos spawn = site.offset(offset[0], 0, offset[1]);
         Mob mob = type.create(level);
-        if (mob == null || !level.hasChunkAt(spawn) || !level.getBlockState(spawn).isAir()) return;
+        if (mob == null || !level.hasChunkAt(spawn)) return;
         mob.moveTo(spawn.getX() + 0.5D, spawn.getY(), spawn.getZ() + 0.5D, level.random.nextFloat() * 360F, 0F);
         mob.addTag(MOB_TAG);
         mob.setCustomName(Component.literal("§6Champion de la Faille"));
@@ -213,7 +236,7 @@ public final class DungeonEvents {
         if (level.addFreshEntity(mob)) ids.add(mob.getUUID().toString());
     }
 
-    private static void addRiftBoss(ServerLevel level, BlockPos site, int difficulty, int[] offset, List<String> ids) {
+    private static void addRiftBoss(ServerLevel level, BlockPos spawn, int difficulty, List<String> ids) {
         EntityType<? extends Mob> type = switch (difficulty) {
             case 0 -> EntityType.WITHER_SKELETON;
             case 1 -> EntityType.PIGLIN_BRUTE;
@@ -221,8 +244,7 @@ public final class DungeonEvents {
             default -> EntityType.EVOKER;
         };
         String[] names = {"§8Chevalier noir", "§cChevalier rouge", "§5Chevalier violet", "§0Moine noir"};
-        BlockPos spawn = site.offset(offset[0], 0, offset[1]);
-        if (!level.hasChunkAt(spawn) || !level.getBlockState(spawn).isAir() || !level.getBlockState(spawn.above()).isAir()) return;
+        if (!level.hasChunkAt(spawn)) return;
         Mob boss = type.create(level);
         if (boss == null) return;
         boss.moveTo(spawn.getX() + 0.5D, spawn.getY(), spawn.getZ() + 0.5D, level.random.nextFloat() * 360F, 0F);
@@ -270,11 +292,9 @@ public final class DungeonEvents {
         mob.setPersistenceRequired();
     }
 
-    private static void addMob(ServerLevel level, BlockPos site, EntityType<? extends Mob> type,
-                               int[] offset, boolean boss, List<String> ids) {
-        BlockPos spawn = site.offset(offset[0], 0, offset[1]);
-        if (!level.hasChunkAt(spawn) || !level.getBlockState(spawn).isAir()
-            || !level.getBlockState(spawn.above()).isAir()) return;
+    private static void addMob(ServerLevel level, BlockPos spawn, EntityType<? extends Mob> type,
+                               boolean boss, List<String> ids) {
+        if (!level.hasChunkAt(spawn)) return;
         Mob mob = type.create(level);
         if (mob == null) return;
         mob.moveTo(spawn.getX() + 0.5D, spawn.getY(), spawn.getZ() + 0.5D, level.random.nextFloat() * 360.0F, 0.0F);
@@ -294,6 +314,8 @@ public final class DungeonEvents {
 
     private static void completeVictory(MinecraftServer server, DungeonSessionData session) {
         session.finish(true);
+        ServerLevel dungeonLevel = server.getLevel(CitizenDimensions.DUNGEON);
+        if (dungeonLevel != null) DungeonAmbience.onVictory(server, dungeonLevel);
         GuildSavedData data = GuildSavedData.get(server);
         data.recordDungeonWin(session.guildId());
         int rewarded = 0;
