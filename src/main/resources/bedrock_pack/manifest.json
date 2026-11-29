@@ -1,0 +1,17 @@
+{
+  "format_version": 2,
+  "header": {
+    "name": "Citizen Guilds - Sons",
+    "description": "Cor de guerre des donjons de guilde (serveur Citizen)",
+    "uuid": "c017cbcc-5100-410f-8180-26d92509df44",
+    "version": [1, 0, 0],
+    "min_engine_version": [1, 21, 0]
+  },
+  "modules": [
+    {
+      "type": "resources",
+      "uuid": "5b122140-b858-446a-b90c-443110580942",
+      "version": [1, 0, 0]
+    }
+  ]
+}

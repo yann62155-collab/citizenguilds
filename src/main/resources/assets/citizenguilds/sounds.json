@@ -1,0 +1,8 @@
+{
+  "rift_spawn": {
+    "subtitle": "subtitles.citizenguilds.rift_spawn",
+    "sounds": [
+      { "name": "citizenguilds:rift_spawn", "stream": true }
+    ]
+  }
+}
