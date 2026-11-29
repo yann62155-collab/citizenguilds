@@ -1,0 +1,15 @@
+{
+  "format_version": "1.20.20",
+  "sound_definitions": {
+    "citizenguilds:rift_spawn": {
+      "category": "ui",
+      "max_distance": 64.0,
+      "sounds": [ { "name": "sounds/citizenguilds/rift_spawn", "stream": true, "volume": 1.0, "load_on_low_memory": true } ]
+    },
+    "rift_spawn": {
+      "category": "ui",
+      "max_distance": 64.0,
+      "sounds": [ { "name": "sounds/citizenguilds/rift_spawn", "stream": true, "volume": 1.0, "load_on_low_memory": true } ]
+    }
+  }
+}

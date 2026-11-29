@@ -70,6 +70,7 @@ public final class DungeonService {
         broadcast(server, "§6[Faille] " + colors[difficulty] + "Une faille " + names[difficulty]
             + " vient d'apparaitre en §eX " + ground.getX() + ", Y " + ground.getY()
             + ", Z " + ground.getZ() + "§f. Le cristal indique le niveau de danger !");
+        RiftHorn.play(server, ground);
         return Result.ok("Faille " + names[difficulty] + " placee en X " + ground.getX() + ", Y " + ground.getY() + ", Z " + ground.getZ() + ".");
     }
 
