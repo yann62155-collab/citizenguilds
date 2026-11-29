@@ -149,7 +149,7 @@ public final class GuildCommands {
                     .then(Commands.literal("rayon").then(Commands.argument("blocs", IntegerArgumentType.integer(0, 30000000)).executes(c -> {
                         int r = IntegerArgumentType.getInteger(c, "blocs");
                         DungeonData.get(c.getSource().getServer()).setHornRadius(r);
-                        return ok(c.getSource(), "Le cor sera entendu " + (r == 0 ? "dans tout l'Overworld." : "jusqu'a " + r + " blocs du portail."));
+                        return ok(c.getSource(), "Le cor sera entendu " + (r == 0 ? "dans tout l'Overworld." : "jusqu'a " + r + " blocs du Rift."));
                     }))))
                 .then(Commands.literal("theme").requires(source -> source.hasPermission(2))
                     .executes(c -> {
