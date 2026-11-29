@@ -138,6 +138,19 @@ public final class GuildCommands {
                         DungeonData.get(c.getSource().getServer()).setRewardJade(amount);
                         return ok(c.getSource(), "Recompense de donjon definie a " + amount + " minerai(s) de Pierre de Jade par survivant.");
                     })))
+                .then(Commands.literal("cor").requires(source -> source.hasPermission(2))
+                    .executes(c -> {
+                        ServerPlayer player = c.getSource().getPlayerOrException();
+                        RiftHorn.playTo(player);
+                        int r = DungeonData.get(player.getServer()).hornRadius();
+                        return ok(c.getSource(), "Cor joue pour toi. Rayon a l'apparition d'un donjon : "
+                            + (r <= 0 ? "tout l'Overworld" : r + " blocs") + ". Tu n'entends rien ? Verifie que ton mod Citizen Guilds est a jour.");
+                    })
+                    .then(Commands.literal("rayon").then(Commands.argument("blocs", IntegerArgumentType.integer(0, 30000000)).executes(c -> {
+                        int r = IntegerArgumentType.getInteger(c, "blocs");
+                        DungeonData.get(c.getSource().getServer()).setHornRadius(r);
+                        return ok(c.getSource(), "Le cor sera entendu " + (r == 0 ? "dans tout l'Overworld." : "jusqu'a " + r + " blocs du portail."));
+                    }))))
                 .then(Commands.literal("theme").requires(source -> source.hasPermission(2))
                     .executes(c -> {
                         DungeonData data = DungeonData.get(c.getSource().getServer());
