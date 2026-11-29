@@ -70,7 +70,28 @@ public final class DungeonService {
         broadcast(server, "§6[Faille] " + colors[difficulty] + "Une faille " + names[difficulty]
             + " vient d'apparaitre en §eX " + ground.getX() + ", Y " + ground.getY()
             + ", Z " + ground.getZ() + "§f. Le cristal indique le niveau de danger !");
+        playRiftSpawnHorn(server, ground);
         return Result.ok("Faille " + names[difficulty] + " placee en X " + ground.getX() + ", Y " + ground.getY() + ", Z " + ground.getZ() + ".");
+    }
+
+
+    /**
+     * Plays the Viking horn once when a portal is successfully created.
+     * Players within 1,000 blocks hear it; perceived volume fades with distance.
+     */
+    private static void playRiftSpawnHorn(MinecraftServer server, BlockPos origin) {
+        ServerLevel level = server.overworld();
+        final double radius = 1000.0D;
+        final double radiusSquared = radius * radius;
+        for (ServerPlayer player : level.players()) {
+            double distanceSquared = player.distanceToSqr(
+                origin.getX() + 0.5D, origin.getY() + 0.5D, origin.getZ() + 0.5D);
+            if (distanceSquared > radiusSquared) continue;
+            double distance = Math.sqrt(distanceSquared);
+            float volume = (float) Math.max(0.04D, 1.0D - distance / radius);
+            player.playNotifySound(CitizenSounds.RIFT_SPAWN.get(),
+                net.minecraft.sounds.SoundSource.MASTER, volume, 1.0F);
+        }
     }
 
     /** Removes the monument (if any), forgets the site and schedules the next automatic portal. */
