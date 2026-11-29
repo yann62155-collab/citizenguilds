@@ -90,7 +90,7 @@ public final class DungeonService {
             double distance = Math.sqrt(distanceSquared);
             float volume = (float) Math.max(0.04D, 1.0D - distance / radius);
             player.playNotifySound(CitizenSounds.RIFT_SPAWN.get(),
-                net.minecraft.sounds.SoundSource.AMBIENT, volume, 1.0F);
+                net.minecraft.sounds.SoundSource.MASTER, volume, 1.0F);
         }
     }
 
