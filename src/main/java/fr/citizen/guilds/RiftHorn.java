@@ -37,11 +37,16 @@ public final class RiftHorn {
 
     private RiftHorn() {}
 
-    /** Every Overworld player within the configured radius hears the horn, coming from the portal's direction. */
-    public static int play(MinecraftServer server, BlockPos origin) {
+    /**
+     * The horn sounds from the hub Rift (the gyroscope), or from the portal if no Rift is configured.
+     * Every Overworld player within the configured radius of the Rift hears it, coming from the Rift's direction.
+     */
+    public static int play(MinecraftServer server, BlockPos portal) {
+        BlockPos rift = DungeonData.get(server).riftPosition();
+        BlockPos origin = rift != null ? rift : portal.above(2);
         int configured = DungeonData.get(server).hornRadius();
         double radius = configured <= 0 ? Double.MAX_VALUE : configured;
-        double ox = origin.getX() + 0.5D, oy = origin.getY() + 2.0D, oz = origin.getZ() + 0.5D;
+        double ox = origin.getX() + 0.5D, oy = origin.getY() + 1.0D, oz = origin.getZ() + 0.5D;
         int heard = 0;
         double nearest = Double.MAX_VALUE;
         for (ServerPlayer player : server.overworld().players()) {
@@ -55,8 +60,8 @@ public final class RiftHorn {
             send(player, player.getX() + dx * k, player.getEyeY() + dy * k, player.getZ() + dz * k, volume);
             heard++;
         }
-        LOGGER.warn("[Citizen Guilds] Cor du donjon joue pour {} joueur(s) de l'Overworld (rayon {}, joueur le plus proche a {} blocs).",
-            heard, configured <= 0 ? "tout l'Overworld" : configured + " blocs",
+        LOGGER.warn("[Citizen Guilds] Cor du donjon joue depuis {} pour {} joueur(s) de l'Overworld (rayon {}, joueur le plus proche a {} blocs).",
+            rift != null ? "le Rift" : "le portail (aucun Rift)", heard, configured <= 0 ? "tout l'Overworld" : configured + " blocs",
             nearest == Double.MAX_VALUE ? "-" : String.valueOf(Math.round(nearest)));
         return heard;
     }
