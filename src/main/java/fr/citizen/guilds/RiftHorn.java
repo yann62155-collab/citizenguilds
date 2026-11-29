@@ -33,25 +33,42 @@ import net.neoforged.neoforge.event.server.ServerAboutToStartEvent;
 public final class RiftHorn {
     public static final ResourceLocation SOUND_ID = ResourceLocation.fromNamespaceAndPath(CitizenGuilds.MOD_ID, "rift_spawn");
     private static final Holder<SoundEvent> SOUND = Holder.direct(SoundEvent.createVariableRangeEvent(SOUND_ID));
-    private static final double RADIUS = 1000.0D;
     private static final org.slf4j.Logger LOGGER = org.slf4j.LoggerFactory.getLogger(RiftHorn.class);
 
     private RiftHorn() {}
 
-    /** Every Overworld player within 1,000 blocks hears the horn, coming from the portal's direction. */
-    public static void play(MinecraftServer server, BlockPos origin) {
+    /** Every Overworld player within the configured radius hears the horn, coming from the portal's direction. */
+    public static int play(MinecraftServer server, BlockPos origin) {
+        int configured = DungeonData.get(server).hornRadius();
+        double radius = configured <= 0 ? Double.MAX_VALUE : configured;
         double ox = origin.getX() + 0.5D, oy = origin.getY() + 2.0D, oz = origin.getZ() + 0.5D;
-        long seed = server.overworld().random.nextLong();
+        int heard = 0;
+        double nearest = Double.MAX_VALUE;
         for (ServerPlayer player : server.overworld().players()) {
             double dx = ox - player.getX(), dy = oy - player.getEyeY(), dz = oz - player.getZ();
             double distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
-            if (distance > RADIUS) continue;
+            nearest = Math.min(nearest, distance);
+            if (distance > radius) continue;
             // Played a few blocks away towards the portal: directional, but always clearly audible.
             double k = distance < 0.001D ? 0.0D : Math.min(distance, 6.0D) / distance;
-            float volume = (float) Math.max(0.35D, 1.0D - distance / RADIUS);
-            player.connection.send(new ClientboundSoundPacket(SOUND, SoundSource.MASTER,
-                player.getX() + dx * k, player.getEyeY() + dy * k, player.getZ() + dz * k, volume, 1.0F, seed));
+            float volume = configured <= 0 ? 1.0F : (float) Math.max(0.35D, 1.0D - distance / radius);
+            send(player, player.getX() + dx * k, player.getEyeY() + dy * k, player.getZ() + dz * k, volume);
+            heard++;
         }
+        LOGGER.warn("[Citizen Guilds] Cor du donjon joue pour {} joueur(s) de l'Overworld (rayon {}, joueur le plus proche a {} blocs).",
+            heard, configured <= 0 ? "tout l'Overworld" : configured + " blocs",
+            nearest == Double.MAX_VALUE ? "-" : String.valueOf(Math.round(nearest)));
+        return heard;
+    }
+
+    /** Test: plays the horn right next to one player. */
+    public static void playTo(ServerPlayer player) {
+        send(player, player.getX(), player.getEyeY(), player.getZ(), 1.0F);
+    }
+
+    private static void send(ServerPlayer player, double x, double y, double z, float volume) {
+        player.connection.send(new ClientboundSoundPacket(SOUND, SoundSource.MASTER, x, y, z, volume, 1.0F,
+            player.getRandom().nextLong()));
     }
 
     /** Writes the Bedrock sound pack before Citizen Bedrock starts Geyser. */

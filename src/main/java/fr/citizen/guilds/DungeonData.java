@@ -29,6 +29,7 @@ public final class DungeonData extends SavedData {
     private int dungeonTheme = 0;
     private int forcedTheme = -1;
     private boolean arenaComplete = false;
+    private int hornRadius = 1000;
 
     public static DungeonData get(MinecraftServer server) {
         return server.overworld().getDataStorage().computeIfAbsent(
@@ -56,6 +57,7 @@ public final class DungeonData extends SavedData {
         data.dungeonTheme = Math.floorMod(tag.getInt("dungeonTheme"), DungeonArena.THEME_COUNT);
         data.forcedTheme = tag.contains("forcedTheme") ? tag.getInt("forcedTheme") : -1;
         data.arenaComplete = tag.getBoolean("arenaComplete");
+        data.hornRadius = tag.contains("hornRadius") ? Math.max(0, tag.getInt("hornRadius")) : 1000;
         if (tag.getBoolean("hasSite")) data.lastSite = new BlockPos(tag.getInt("siteX"), tag.getInt("siteY"), tag.getInt("siteZ"));
         return data;
     }
@@ -81,6 +83,7 @@ public final class DungeonData extends SavedData {
         tag.putInt("dungeonTheme", dungeonTheme);
         tag.putInt("forcedTheme", forcedTheme);
         tag.putBoolean("arenaComplete", arenaComplete);
+        tag.putInt("hornRadius", hornRadius);
         tag.putBoolean("hasSite", lastSite != null);
         if (lastSite != null) {
             tag.putInt("siteX", lastSite.getX());
@@ -117,6 +120,9 @@ public final class DungeonData extends SavedData {
         setDungeonTheme(next);
         return next;
     }
+    /** 0 = the whole Overworld hears the horn. */
+    public int hornRadius() { return hornRadius; }
+    public void setHornRadius(int radius) { hornRadius = Math.max(0, radius); setDirty(); }
     public boolean arenaComplete() { return arenaComplete; }
     public void setArenaComplete(boolean complete) { if (arenaComplete != complete) { arenaComplete = complete; setDirty(); } }
     public int riftDifficulty() { return riftDifficulty; }
