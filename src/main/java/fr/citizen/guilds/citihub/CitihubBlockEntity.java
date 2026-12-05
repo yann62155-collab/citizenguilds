@@ -224,7 +224,7 @@ public class CitihubBlockEntity extends BlockEntity {
     }
 
     private int take(ItemStack stack) {
-        if (stack.isEmpty() || stack.hasCustomName()) return 0;
+        if (stack.isEmpty() || stack.has(net.minecraft.core.component.DataComponents.CUSTOM_NAME)) return 0;
         String id = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
         int need = remaining(id);
         if (need <= 0) return 0;
