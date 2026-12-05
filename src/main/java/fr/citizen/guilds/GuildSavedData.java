@@ -321,6 +321,8 @@ public final class GuildSavedData extends SavedData {
         public long totalDepositedItems;
         public int dungeonWins;
         public int dungeonDeaths;
+        /** Citihub de la guilde : « dimension;x;y;z », vide si aucun. Une seule base par guilde. */
+        public String citihub = "";
         Guild(String id, String name, String leader, String leaderName) {
             this.id=id; this.name=name; this.leader=leader;
             members.put(leader, leaderName); roles.put(leader, "LEADER");
@@ -348,6 +350,7 @@ public final class GuildSavedData extends SavedData {
             tag.putLong("totalDepositedItems", totalDepositedItems);
             tag.putInt("dungeonWins", dungeonWins);
             tag.putInt("dungeonDeaths", dungeonDeaths);
+            tag.putString("citihub", citihub);
             ListTag logs=new ListTag(); for(String line:journal){CompoundTag e=new CompoundTag();e.putString("text",line);logs.add(e);}
             tag.put("journal",logs);
             return tag;
@@ -363,6 +366,7 @@ public final class GuildSavedData extends SavedData {
             g.totalDepositedItems = tag.getLong("totalDepositedItems");
             g.dungeonWins = tag.getInt("dungeonWins");
             g.dungeonDeaths = tag.getInt("dungeonDeaths");
+            g.citihub = tag.getString("citihub");
             ListTag logs=tag.getList("journal",CompoundTag.TAG_COMPOUND);
             for(int i=0;i<logs.size();i++)g.journal.add(logs.getCompound(i).getString("text"));
             return g;

@@ -9,5 +9,6 @@
   "item.citizenguilds.jade_leggings": "Jambières en Jade",
   "item.citizenguilds.jade_boots": "Bottes en Jade",
   "block.citizenguilds.dungeon_gate": "Porte de donjon",
-  "subtitles.citizenguilds.rift_spawn": "Cor de guerre : un donjon apparaît"
+  "subtitles.citizenguilds.rift_spawn": "Cor de guerre : un donjon apparaît",
+  "block.citizenguilds.citihub": "Citihub"
 }
