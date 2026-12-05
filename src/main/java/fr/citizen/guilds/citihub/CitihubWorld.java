@@ -15,14 +15,14 @@ import net.minecraft.world.level.block.state.BlockState;
 import java.util.*;
 
 /** Passage du plan (texte) au monde Minecraft : etats de blocs, objets necessaires, rotation, terrain naturel. */
-final class CitihubWorld {
-    record Resolved(BasePlan plan, BlockState[] states, String[] items, Map<String, Integer> totals) { }
+public final class CitihubWorld {
+    public record Resolved(BasePlan plan, BlockState[] states, String[] items, Map<String, Integer> totals) { }
 
     private static final Map<BaseType, Resolved> CACHE = new EnumMap<>(BaseType.class);
 
     private CitihubWorld() { }
 
-    static synchronized Resolved resolve(BaseType type) {
+    public static synchronized Resolved resolve(BaseType type) {
         return CACHE.computeIfAbsent(type, t -> {
             BasePlan plan = BasePlans.get(t);
             int n = plan.size();
