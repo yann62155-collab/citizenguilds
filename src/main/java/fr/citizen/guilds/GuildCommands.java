@@ -25,9 +25,58 @@ public final class GuildCommands {
             }))
             .then(Commands.literal("create").then(Commands.argument("nom", StringArgumentType.string()).executes(c -> {
                 ServerPlayer p=c.getSource().getPlayerOrException();
-                if(GuildSavedData.get(p.getServer()).create(p,StringArgumentType.getString(c,"nom"))==null) return fail(c.getSource(),"Creation impossible : nom deja utilise, nom invalide (3 a 24 caracteres) ou tu appartiens deja a une guilde.");
-                return ok(c.getSource(),"Guilde creee. Tu en es le chef.");
+                DungeonService.Result r = GuildRequests.submit(p, StringArgumentType.getString(c,"nom"));
+                return r.ok() ? ok(c.getSource(), r.message()) : fail(c.getSource(), r.message());
             })))
+            // Chefs de guilde : ils acceptent ou refusent les demandes de creation (role donne par un OP).
+            .then(Commands.literal("chef")
+                .then(Commands.literal("add").requires(source -> source.hasPermission(2))
+                    .then(Commands.argument("joueur", net.minecraft.commands.arguments.GameProfileArgument.gameProfile()).executes(c -> {
+                        GuildSavedData data = GuildSavedData.get(c.getSource().getServer());
+                        int added = 0;
+                        for (com.mojang.authlib.GameProfile profile : net.minecraft.commands.arguments.GameProfileArgument.getGameProfiles(c, "joueur")) {
+                            if (!data.addApprover(profile.getId().toString(), profile.getName())) continue;
+                            added++;
+                            data.notify(c.getSource().getServer(), profile.getId().toString(),
+                                "§6[Guildes] §fTu es maintenant §eChef de guilde§f : tu valides les demandes de creation (menu N > onglet Chef de guilde).");
+                        }
+                        return added > 0 ? ok(c.getSource(), added + " joueur(s) nomme(s) chef de guilde.") : fail(c.getSource(), "Ce joueur est deja chef de guilde.");
+                    })))
+                .then(Commands.literal("remove").requires(source -> source.hasPermission(2))
+                    .then(Commands.argument("joueur", net.minecraft.commands.arguments.GameProfileArgument.gameProfile()).executes(c -> {
+                        GuildSavedData data = GuildSavedData.get(c.getSource().getServer());
+                        int removed = 0;
+                        for (com.mojang.authlib.GameProfile profile : net.minecraft.commands.arguments.GameProfileArgument.getGameProfiles(c, "joueur"))
+                            if (data.removeApprover(profile.getId().toString())) removed++;
+                        return removed > 0 ? ok(c.getSource(), "Droit de chef de guilde retire.") : fail(c.getSource(), "Ce joueur n'est pas chef de guilde.");
+                    })))
+                .then(Commands.literal("list").executes(c -> {
+                    var chefs = GuildSavedData.get(c.getSource().getServer()).approvers().values();
+                    return ok(c.getSource(), chefs.isEmpty() ? "Aucun chef de guilde : seuls les administrateurs valident les demandes."
+                        : "Chefs de guilde : " + String.join(", ", chefs));
+                })))
+            .then(Commands.literal("demandes").executes(c -> {
+                ServerPlayer p = c.getSource().getPlayerOrException();
+                if (!GuildRequests.canDecide(p)) return fail(c.getSource(), "Reserve aux chefs de guilde.");
+                var requests = GuildSavedData.get(p.getServer()).requests();
+                if (requests.isEmpty()) return ok(c.getSource(), "Aucune demande de creation en attente.");
+                requests.forEach(r -> c.getSource().sendSuccess(() -> net.minecraft.network.chat.Component.literal(
+                    "§e" + r.guildName() + " §7demandee par " + r.playerName() + " §8— /guild demande accepter|refuser " + r.guildName()), false));
+                return 1;
+            }))
+            .then(Commands.literal("demande")
+                .then(Commands.literal("annuler").executes(c -> {
+                    ServerPlayer p = c.getSource().getPlayerOrException();
+                    return GuildSavedData.get(p.getServer()).cancelRequest(p) ? ok(c.getSource(), "Demande annulee.") : fail(c.getSource(), "Aucune demande en attente.");
+                }))
+                .then(Commands.literal("accepter").then(Commands.argument("guilde", StringArgumentType.greedyString()).executes(c -> {
+                    DungeonService.Result r = GuildRequests.accept(c.getSource().getPlayerOrException(), StringArgumentType.getString(c, "guilde"));
+                    return r.ok() ? ok(c.getSource(), r.message()) : fail(c.getSource(), r.message());
+                })))
+                .then(Commands.literal("refuser").then(Commands.argument("guilde", StringArgumentType.greedyString()).executes(c -> {
+                    DungeonService.Result r = GuildRequests.refuse(c.getSource().getPlayerOrException(), StringArgumentType.getString(c, "guilde"));
+                    return r.ok() ? ok(c.getSource(), r.message()) : fail(c.getSource(), r.message());
+                }))))
             .then(Commands.literal("rename").then(Commands.argument("nom", StringArgumentType.string()).executes(c -> {
                 ServerPlayer p = c.getSource().getPlayerOrException();
                 return GuildSavedData.get(p.getServer()).rename(p, StringArgumentType.getString(c, "nom")) ? ok(c.getSource(), "Guilde renommee.") : fail(c.getSource(), "Seul le chef peut renommer (3 a 24 caracteres).");

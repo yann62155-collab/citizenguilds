@@ -76,9 +76,11 @@ public final class GuildNetwork {
         boolean admin = player.hasPermissions(2);
         switch (action) {
             case "refresh": return null;
-            case "create":
-                return data.create(player, arg) != null ? ok("La guilde " + arg + " est fondee. Tu en es le chef.")
-                    : fail("Creation impossible : nom deja pris, 3 a 24 caracteres, ou tu as deja une guilde.");
+            case "create": return GuildRequests.submit(player, arg);
+            case "cancel_request":
+                return data.cancelRequest(player) ? ok("Demande de creation annulee.") : fail("Aucune demande en attente.");
+            case "request_accept": return GuildRequests.accept(player, arg);
+            case "request_refuse": return GuildRequests.refuse(player, arg);
             case "rename":
                 return data.rename(player, arg) ? ok("Guilde renommee en " + arg + ".") : fail("Seul le chef peut renommer (3 a 24 caracteres, nom libre).");
             case "invite": {
@@ -181,6 +183,28 @@ public final class GuildNetwork {
             guildList.add(entry);
         }
         root.add("guilds", guildList);
+        GuildSavedData.CreationRequest mine = data.requestOf(player);
+        root.addProperty("hasRequest", mine != null);
+        if (mine != null) root.addProperty("requestGuild", mine.guildName());
+        boolean decider = GuildRequests.canDecide(player);
+        root.addProperty("isApprover", decider);
+        if (decider) {
+            JsonArray requests = new JsonArray();
+            long now = System.currentTimeMillis();
+            for (GuildSavedData.CreationRequest r : data.requests()) {
+                JsonObject entry = new JsonObject();
+                entry.addProperty("id", r.id());
+                entry.addProperty("guild", r.guildName());
+                entry.addProperty("player", r.playerName());
+                entry.addProperty("online", DungeonService.online(server, r.player()) != null);
+                entry.addProperty("minutes", Math.max(0L, (now - r.createdAt()) / 60000L));
+                requests.add(entry);
+            }
+            root.add("requests", requests);
+            JsonArray chefs = new JsonArray();
+            data.approvers().values().forEach(chefs::add);
+            root.add("approvers", chefs);
+        }
         root.add("dungeon", DungeonService.describe(server, guild));
         root.addProperty("autoDepositItem", data.getAutoDepositItemId());
         if (guild == null) return root.toString();

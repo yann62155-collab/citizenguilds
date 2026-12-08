@@ -72,7 +72,7 @@ public final class GuildManagementScreen extends Screen {
     }
 
     private String structureKey() {
-        return tab + "|" + bool(snapshot, "hasGuild") + "|" + bool(snapshot, "canManage") + "|" + bool(snapshot, "isLeader") + "|" + width + "x" + height;
+        return tab + "|" + bool(snapshot, "hasGuild") + "|" + bool(snapshot, "canManage") + "|" + bool(snapshot, "isLeader") + "|" + bool(snapshot, "hasRequest") + "|" + width + "x" + height;
     }
 
     @Override public boolean isPauseScreen() { return false; }
@@ -97,7 +97,7 @@ public final class GuildManagementScreen extends Screen {
         boolean hasGuild = bool(snapshot, "hasGuild");
         switch (tab) {
             case "home" -> {
-                if (!hasGuild) nameBox = box(cx + 10, cy + (bool(snapshot, "hasInvitation") ? 92 : 40), 170, "Nom de la guilde", nameText, 24);
+                if (!hasGuild && !bool(snapshot, "hasRequest")) nameBox = box(cx + 10, cy + (bool(snapshot, "hasInvitation") ? 92 : 40), 170, "Nom de la guilde", nameText, 24);
                 else if (bool(snapshot, "isLeader")) nameBox = box(cx + 10, cy + 150, 170, "Nouveau nom", nameText, 24);
             }
             case "members" -> {
@@ -224,6 +224,7 @@ public final class GuildManagementScreen extends Screen {
             case "dungeon" -> renderDungeon(g, mouseX, mouseY, top, bottom);
             case "journal" -> renderJournal(g, mouseX, mouseY, top, bottom);
             case "admin" -> renderAdmin(g, mouseX, mouseY, top, bottom);
+            case "chief" -> renderChief(g, mouseX, mouseY, top, bottom);
             default -> renderHome(g, mouseX, mouseY, top, bottom);
         }
         if (nameBox != null) nameBox.render(g, mouseX, mouseY, partialTick);
@@ -254,6 +255,10 @@ public final class GuildManagementScreen extends Screen {
         }
         tabs.add(new String[]{"dungeon", "Donjon"});
         if (bool(snapshot, "hasGuild")) tabs.add(new String[]{"journal", "Journal"});
+        if (bool(snapshot, "isApprover")) {
+            int pending = arr(snapshot, "requests").size();
+            tabs.add(new String[]{"chief", pending > 0 ? "Chef de guilde (" + pending + ")" : "Chef de guilde"});
+        }
         if (bool(snapshot, "isAdmin")) tabs.add(new String[]{"admin", "Admin"});
         int tx = px + 8, tw = (pw - 16) / tabs.size();
         for (String[] t : tabs) {
@@ -297,11 +302,20 @@ public final class GuildManagementScreen extends Screen {
                 button(g, x + w - 86, y + 15, 76, 18, "Refuser", true, mx, my, () -> send("refuse", ""));
                 y += 52;
             }
-            card(g, x, y, w, 64);
-            g.drawString(font, "FONDER UNE GUILDE", x + 10, y + 7, GOLD, false);
-            g.drawString(font, "Choisis un nom (3 à 24 caractères) : tu deviendras chef.", x + 10, y + 46, MUTED, false);
-            if (nameBox != null) nameBox.setY(y + 22);
-            button(g, x + 188, y + 22, 90, 18, "Fonder", true, mx, my, this::submitName);
+            if (bool(snapshot, "hasRequest")) {
+                card(g, x, y, w, 64);
+                g.drawString(font, "DEMANDE EN ATTENTE", x + 10, y + 7, GOLD, false);
+                g.drawString(font, ellipsize("Guilde « " + str(snapshot, "requestGuild", "?") + " »", w - 140), x + 10, y + 24, TEXT, false);
+                g.drawString(font, ellipsize("Un chef de guilde doit accepter ta demande. Tu seras prévenu.", w - 20), x + 10, y + 46, MUTED, false);
+                button(g, x + w - 120, y + 20, 110, 18, confirmLabel("cancelreq", "Annuler"), true, mx, my, RED_DARK,
+                    confirm("cancelreq", () -> send("cancel_request", "")));
+            } else {
+                card(g, x, y, w, 64);
+                g.drawString(font, "FONDER UNE GUILDE", x + 10, y + 7, GOLD, false);
+                g.drawString(font, ellipsize("Choisis un nom (3 à 24 caractères). Un chef de guilde validera ta demande.", w - 20), x + 10, y + 46, MUTED, false);
+                if (nameBox != null) nameBox.setY(y + 22);
+                button(g, x + 188, y + 22, 90, 18, "Demander", true, mx, my, this::submitName);
+            }
             y += 72;
             sectionTitle(g, x, y, "GUILDES DU ROYAUME");
             y += 14;
@@ -350,6 +364,43 @@ public final class GuildManagementScreen extends Screen {
             button(g, x + w - 120, y + 22, 110, 18, confirmLabel("leave", "Quitter la guilde"), true, mx, my, RED_DARK,
                 confirm("leave", () -> send("leave", "")));
         }
+    }
+
+    /** Chef de guilde: accept or refuse the guild creation requests. */
+    private void renderChief(GuiGraphics g, int mx, int my, int top, int bottom) {
+        int x = px + 12, w = contentWidth(), y = top;
+        JsonArray requests = arr(snapshot, "requests");
+        JsonArray chefs = arr(snapshot, "approvers");
+        StringBuilder names = new StringBuilder();
+        for (JsonElement e : chefs) { if (names.length() > 0) names.append(", "); names.append(e.getAsString()); }
+        g.drawString(font, ellipsize("Chefs de guilde : " + (names.length() == 0 ? "aucun (les administrateurs valident)" : names), w), x, y + 2, MUTED, false);
+        y += 16;
+        sectionTitle(g, x, y, "DEMANDES DE CRÉATION (" + requests.size() + ")");
+        y += 14;
+        if (requests.isEmpty()) {
+            g.drawString(font, "Aucune demande en attente.", x + 4, y + 4, MUTED, false);
+            return;
+        }
+        beginList(g, x, y, w, bottom, requests.size() * 30);
+        int ry = y - scroll;
+        for (JsonElement e : requests) {
+            JsonObject r = e.getAsJsonObject();
+            if (ry + 28 > y && ry < bottom) {
+                String id = str(r, "id", "");
+                boolean visible = ry >= y && ry + 28 <= bottom;
+                g.fill(x, ry, x + w, ry + 28, CARD);
+                g.drawString(font, ellipsize(str(r, "guild", "?"), w - 200), x + 8, ry + 4, GOLD, false);
+                long minutes = lng(r, "minutes");
+                String when = minutes < 1 ? "à l'instant" : minutes < 60 ? "il y a " + minutes + " min" : "il y a " + (minutes / 60) + " h";
+                g.fill(x + 8, ry + 18, x + 12, ry + 22, bool(r, "online") ? GREEN : 0xFF555555);
+                g.drawString(font, ellipsize("Demandée par " + str(r, "player", "?") + " • " + when, w - 200), x + 16, ry + 16, MUTED, false);
+                button(g, x + w - 176, ry + 5, 84, 18, "Accepter", visible, mx, my, () -> send("request_accept", id));
+                button(g, x + w - 88, ry + 5, 80, 18, confirmLabel("refuse" + id, "Refuser"), visible, mx, my, RED_DARK,
+                    confirm("refuse" + id, () -> send("request_refuse", id)));
+            }
+            ry += 30;
+        }
+        endList(g);
     }
 
     private void renderMembers(GuiGraphics g, int mx, int my, int top, int bottom) {
@@ -627,6 +678,7 @@ public final class GuildManagementScreen extends Screen {
         return switch (id) {
             case "members", "bank", "journal" -> guild;
             case "admin" -> bool(snapshot, "isAdmin");
+            case "chief" -> bool(snapshot, "isApprover");
             default -> true;
         };
     }
