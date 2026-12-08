@@ -78,3 +78,13 @@ Chaque expédition tire un des quatre lieux du massacre (jamais deux fois de sui
 - `/guild dungeon start [guilde]`, `/guild dungeon end`, `/guild dungeon status`, `/guild top dungeons`.
 
 Tout cela est aussi disponible dans l'onglet **Admin** du menu (touche N).
+
+
+## Chefs de guilde (validation des créations)
+
+- Fonder une guilde (menu N ou `/guild create "Nom"`) envoie une **demande** ; la guilde n'existe qu'une fois acceptée.
+- Les **chefs de guilde** (et les administrateurs OP 2) voient l'onglet **Chef de guilde** du menu N : Accepter / Refuser chaque demande. Ils sont prévenus en jeu à chaque nouvelle demande et à leur connexion.
+- Le demandeur est prévenu de la décision (même hors ligne, à sa prochaine connexion) et peut annuler sa demande.
+- `/guild chef add <joueur>` / `/guild chef remove <joueur>` (OP 2) : donner ou retirer le droit (fonctionne aussi pour un joueur hors ligne déjà venu sur le serveur).
+- `/guild chef list` : liste des chefs de guilde.
+- Sans menu (joueurs Bedrock) : `/guild demandes`, `/guild demande accepter <guilde>`, `/guild demande refuser <guilde>`, `/guild demande annuler`.

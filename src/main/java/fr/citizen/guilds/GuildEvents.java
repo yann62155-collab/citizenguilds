@@ -11,6 +11,17 @@ public final class GuildEvents {
     private GuildEvents() {}
 
     @SubscribeEvent
+    public static void onLogin(net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerLoggedInEvent event) {
+        if (!(event.getEntity() instanceof ServerPlayer player)) return;
+        GuildSavedData data = GuildSavedData.get(player.getServer());
+        data.deliverNotices(player);
+        if ((data.isApprover(player) || player.hasPermissions(2)) && !data.requests().isEmpty()) {
+            player.sendSystemMessage(net.minecraft.network.chat.Component.literal("§6[Guildes] §f" + data.requests().size()
+                + " demande(s) de creation de guilde en attente. Ouvre le menu (touche N) > onglet §eChef de guilde§f."));
+        }
+    }
+
+    @SubscribeEvent
     public static void onItemPickup(ItemEntityPickupEvent.Post event) {
         if (!(event.getPlayer() instanceof ServerPlayer player)) return;
         GuildSavedData data = GuildSavedData.get(player.getServer());

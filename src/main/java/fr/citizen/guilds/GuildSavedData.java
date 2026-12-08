@@ -17,6 +17,14 @@ public final class GuildSavedData extends SavedData {
     private final Map<String, String> membership = new HashMap<>();
     private final Map<String, String> invitations = new HashMap<>();
     private String autoDepositItemId = "citizenguilds:raw_jade";
+    /** Chefs de guilde : joueurs (UUID -> pseudo) qui valident ou refusent les demandes de création de guilde. */
+    private final Map<String, String> approvers = new LinkedHashMap<>();
+    /** Demandes de création en attente, dans l'ordre d'arrivée. */
+    private final List<CreationRequest> requests = new ArrayList<>();
+    /** Messages à remettre aux joueurs hors ligne à leur prochaine connexion. */
+    private final Map<String, List<String>> pendingNotices = new HashMap<>();
+
+    public record CreationRequest(String id, String player, String playerName, String guildName, long createdAt) {}
     public String getAutoDepositItemId() { return autoDepositItemId; }
     public void setAutoDepositItemId(String id) { autoDepositItemId = id; setDirty(); }
 
@@ -35,6 +43,22 @@ public final class GuildSavedData extends SavedData {
             Guild guild = Guild.load(entry, registries);
             data.guilds.put(guild.id, guild);
             for (String uuid : guild.members.keySet()) data.membership.put(uuid, guild.id);
+        }
+        ListTag chefs = tag.getList("approvers", CompoundTag.TAG_COMPOUND);
+        for (int i = 0; i < chefs.size(); i++) {
+            CompoundTag chef = chefs.getCompound(i);
+            data.approvers.put(chef.getString("uuid"), chef.getString("name"));
+        }
+        ListTag reqs = tag.getList("creationRequests", CompoundTag.TAG_COMPOUND);
+        for (int i = 0; i < reqs.size(); i++) {
+            CompoundTag r = reqs.getCompound(i);
+            data.requests.add(new CreationRequest(r.getString("id"), r.getString("player"), r.getString("playerName"),
+                r.getString("guildName"), r.getLong("createdAt")));
+        }
+        ListTag notices = tag.getList("pendingNotices", CompoundTag.TAG_COMPOUND);
+        for (int i = 0; i < notices.size(); i++) {
+            CompoundTag n = notices.getCompound(i);
+            data.pendingNotices.computeIfAbsent(n.getString("player"), k -> new ArrayList<>()).add(n.getString("text"));
         }
         ListTag invites = tag.getList("invitations", CompoundTag.TAG_COMPOUND);
         for (int i = 0; i < invites.size(); i++) {
@@ -57,6 +81,29 @@ public final class GuildSavedData extends SavedData {
             invites.add(invite);
         });
         tag.put("invitations", invites);
+        ListTag chefs = new ListTag();
+        approvers.forEach((uuid, name) -> {
+            CompoundTag chef = new CompoundTag();
+            chef.putString("uuid", uuid);
+            chef.putString("name", name);
+            chefs.add(chef);
+        });
+        tag.put("approvers", chefs);
+        ListTag reqs = new ListTag();
+        for (CreationRequest r : requests) {
+            CompoundTag e = new CompoundTag();
+            e.putString("id", r.id()); e.putString("player", r.player()); e.putString("playerName", r.playerName());
+            e.putString("guildName", r.guildName()); e.putLong("createdAt", r.createdAt());
+            reqs.add(e);
+        }
+        tag.put("creationRequests", reqs);
+        ListTag notices = new ListTag();
+        pendingNotices.forEach((player, lines) -> lines.forEach(line -> {
+            CompoundTag n = new CompoundTag();
+            n.putString("player", player); n.putString("text", line);
+            notices.add(n);
+        }));
+        tag.put("pendingNotices", notices);
         return tag;
     }
 
@@ -85,17 +132,113 @@ public final class GuildSavedData extends SavedData {
     }
 
     public Guild create(ServerPlayer leader, String name) {
-        String uuid = leader.getUUID().toString();
+        return createFor(leader.getUUID().toString(), leader.getGameProfile().getName(), name);
+    }
+
+    /** Creates the guild directly (used once a chef de guilde has accepted the request). */
+    private Guild createFor(String uuid, String playerName, String name) {
         String clean = name == null ? "" : name.trim();
         if (membership.containsKey(uuid) || clean.length() < 3 || clean.length() > 24
             || guilds.values().stream().anyMatch(g -> g.name.equalsIgnoreCase(clean))) return null;
         String id = UUID.randomUUID().toString();
-        Guild guild = new Guild(id, clean, uuid, leader.getGameProfile().getName());
+        Guild guild = new Guild(id, clean, uuid, playerName);
         guilds.put(id, guild);
         membership.put(uuid, id);
-        guild.log("La guilde " + name + " a ete fondee par " + leader.getGameProfile().getName());
+        invitations.remove(uuid);
+        guild.log("La guilde " + clean + " a ete fondee par " + playerName);
         setDirty();
         return guild;
+    }
+
+    // ------------------------------------------------------------------ chefs de guilde & demandes de création
+
+    public boolean isApprover(ServerPlayer player) { return approvers.containsKey(player.getUUID().toString()); }
+    public Map<String, String> approvers() { return Collections.unmodifiableMap(approvers); }
+    public List<CreationRequest> requests() { return Collections.unmodifiableList(requests); }
+
+    public boolean addApprover(String uuid, String name) {
+        if (approvers.containsKey(uuid)) return false;
+        approvers.put(uuid, name); setDirty(); return true;
+    }
+
+    public boolean removeApprover(String uuid) {
+        if (approvers.remove(uuid) == null) return false;
+        setDirty(); return true;
+    }
+
+    public CreationRequest requestOf(ServerPlayer player) {
+        String uuid = player.getUUID().toString();
+        return requests.stream().filter(r -> r.player().equals(uuid)).findFirst().orElse(null);
+    }
+
+    public CreationRequest findRequest(String idOrGuildName) {
+        if (idOrGuildName == null) return null;
+        String key = idOrGuildName.trim();
+        return requests.stream().filter(r -> r.id().equals(key) || r.guildName().equalsIgnoreCase(key)).findFirst().orElse(null);
+    }
+
+    /** Returns null when the request was registered, otherwise the reason of the refusal. */
+    public String submitRequest(ServerPlayer player, String name) {
+        String uuid = player.getUUID().toString();
+        String clean = name == null ? "" : name.trim();
+        if (membership.containsKey(uuid)) return "Tu appartiens deja a une guilde.";
+        if (requestOf(player) != null) return "Tu as deja une demande en attente (" + requestOf(player).guildName() + ").";
+        if (clean.length() < 3 || clean.length() > 24) return "Le nom doit faire entre 3 et 24 caracteres.";
+        if (guilds.values().stream().anyMatch(g -> g.name.equalsIgnoreCase(clean))
+            || requests.stream().anyMatch(r -> r.guildName().equalsIgnoreCase(clean))) return "Ce nom est deja pris ou deja demande.";
+        requests.add(new CreationRequest(UUID.randomUUID().toString(), uuid, player.getGameProfile().getName(), clean, System.currentTimeMillis()));
+        setDirty();
+        return null;
+    }
+
+    public boolean cancelRequest(ServerPlayer player) {
+        CreationRequest request = requestOf(player);
+        if (request == null) return false;
+        requests.remove(request); setDirty(); return true;
+    }
+
+    /** Accepts a request: the guild is founded with the requester as its leader. Returns null on success. */
+    public String acceptRequest(MinecraftServer server, String requestId, String deciderName) {
+        CreationRequest request = findRequest(requestId);
+        if (request == null) return "Demande introuvable (deja traitee ?).";
+        requests.remove(request);
+        Guild guild = createFor(request.player(), request.playerName(), request.guildName());
+        if (guild == null) {
+            setDirty();
+            notify(server, request.player(), "§c[Guildes] Ta demande de guilde « " + request.guildName()
+                + " » n'a pas pu aboutir (tu as rejoint une autre guilde ou le nom est deja pris).");
+            return "Impossible de fonder la guilde : le joueur est deja dans une guilde ou le nom est pris. Demande retiree.";
+        }
+        guild.log("Demande de creation acceptee par " + deciderName);
+        notify(server, request.player(), "§6[Guildes] §aTa demande a ete acceptee par " + deciderName
+            + " ! §fLa guilde §e" + guild.name + " §fest fondee et tu en es le chef.");
+        setDirty();
+        return null;
+    }
+
+    public CreationRequest refuseRequest(MinecraftServer server, String requestId, String deciderName) {
+        CreationRequest request = findRequest(requestId);
+        if (request == null) return null;
+        requests.remove(request);
+        notify(server, request.player(), "§c[Guildes] Ta demande de creation de la guilde « " + request.guildName()
+            + " » a ete refusee par " + deciderName + ".");
+        setDirty();
+        return request;
+    }
+
+    /** Sends a message now, or keeps it for the player's next login. */
+    public void notify(MinecraftServer server, String uuid, String text) {
+        ServerPlayer online = null;
+        try { online = server.getPlayerList().getPlayer(UUID.fromString(uuid)); } catch (IllegalArgumentException ignored) { }
+        if (online != null) online.sendSystemMessage(net.minecraft.network.chat.Component.literal(text));
+        else { pendingNotices.computeIfAbsent(uuid, k -> new ArrayList<>()).add(text); setDirty(); }
+    }
+
+    public void deliverNotices(ServerPlayer player) {
+        List<String> lines = pendingNotices.remove(player.getUUID().toString());
+        if (lines == null) return;
+        lines.forEach(line -> player.sendSystemMessage(net.minecraft.network.chat.Component.literal(line)));
+        setDirty();
     }
     public boolean rename(ServerPlayer player, String newName) {
         Guild guild = guildOf(player);
