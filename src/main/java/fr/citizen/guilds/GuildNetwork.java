@@ -76,7 +76,12 @@ public final class GuildNetwork {
         boolean admin = player.hasPermissions(2);
         switch (action) {
             case "refresh": return null;
-            case "create": return GuildRequests.submit(player, arg);
+            case "create": {
+                String[] parts = arg.split(":", 2);
+                int owl;
+                try { owl = Integer.parseInt(parts[0].trim()); } catch (NumberFormatException e) { return fail("Indique ton numero de hibou."); }
+                return GuildRequests.submit(player, parts.length > 1 ? parts[1] : "", owl);
+            }
             case "cancel_request":
                 return data.cancelRequest(player) ? ok("Demande de creation annulee.") : fail("Aucune demande en attente.");
             case "request_accept": return GuildRequests.accept(player, arg);
@@ -196,6 +201,7 @@ public final class GuildNetwork {
                 entry.addProperty("id", r.id());
                 entry.addProperty("guild", r.guildName());
                 entry.addProperty("player", r.playerName());
+                entry.addProperty("owl", r.owl());
                 entry.addProperty("online", DungeonService.online(server, r.player()) != null);
                 entry.addProperty("minutes", Math.max(0L, (now - r.createdAt()) / 60000L));
                 requests.add(entry);

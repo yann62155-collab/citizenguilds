@@ -17,7 +17,7 @@ public final class GuildEvents {
         data.deliverNotices(player);
         if ((data.isApprover(player) || player.hasPermissions(2)) && !data.requests().isEmpty()) {
             player.sendSystemMessage(net.minecraft.network.chat.Component.literal("§6[Guildes] §f" + data.requests().size()
-                + " demande(s) de creation de guilde en attente. Ouvre le menu (touche N) > onglet §eChef de guilde§f."));
+                + " demande(s) de creation de guilde en attente. Ouvre le menu (touche N) > onglet §eChef des guildes§f."));
         }
     }
 

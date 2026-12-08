@@ -17,14 +17,14 @@ public final class GuildSavedData extends SavedData {
     private final Map<String, String> membership = new HashMap<>();
     private final Map<String, String> invitations = new HashMap<>();
     private String autoDepositItemId = "citizenguilds:raw_jade";
-    /** Chefs de guilde : joueurs (UUID -> pseudo) qui valident ou refusent les demandes de création de guilde. */
+    /** Chefs des guildes : joueurs (UUID -> pseudo) qui valident ou refusent les demandes de création de guilde. */
     private final Map<String, String> approvers = new LinkedHashMap<>();
     /** Demandes de création en attente, dans l'ordre d'arrivée. */
     private final List<CreationRequest> requests = new ArrayList<>();
     /** Messages à remettre aux joueurs hors ligne à leur prochaine connexion. */
     private final Map<String, List<String>> pendingNotices = new HashMap<>();
 
-    public record CreationRequest(String id, String player, String playerName, String guildName, long createdAt) {}
+    public record CreationRequest(String id, String player, String playerName, String guildName, int owl, long createdAt) {}
     public String getAutoDepositItemId() { return autoDepositItemId; }
     public void setAutoDepositItemId(String id) { autoDepositItemId = id; setDirty(); }
 
@@ -53,7 +53,7 @@ public final class GuildSavedData extends SavedData {
         for (int i = 0; i < reqs.size(); i++) {
             CompoundTag r = reqs.getCompound(i);
             data.requests.add(new CreationRequest(r.getString("id"), r.getString("player"), r.getString("playerName"),
-                r.getString("guildName"), r.getLong("createdAt")));
+                r.getString("guildName"), r.getInt("owl"), r.getLong("createdAt")));
         }
         ListTag notices = tag.getList("pendingNotices", CompoundTag.TAG_COMPOUND);
         for (int i = 0; i < notices.size(); i++) {
@@ -93,7 +93,7 @@ public final class GuildSavedData extends SavedData {
         for (CreationRequest r : requests) {
             CompoundTag e = new CompoundTag();
             e.putString("id", r.id()); e.putString("player", r.player()); e.putString("playerName", r.playerName());
-            e.putString("guildName", r.guildName()); e.putLong("createdAt", r.createdAt());
+            e.putString("guildName", r.guildName()); e.putInt("owl", r.owl()); e.putLong("createdAt", r.createdAt());
             reqs.add(e);
         }
         tag.put("creationRequests", reqs);
@@ -135,7 +135,7 @@ public final class GuildSavedData extends SavedData {
         return createFor(leader.getUUID().toString(), leader.getGameProfile().getName(), name);
     }
 
-    /** Creates the guild directly (used once a chef de guilde has accepted the request). */
+    /** Creates the guild directly (used once a chef des guildes has accepted the request). */
     private Guild createFor(String uuid, String playerName, String name) {
         String clean = name == null ? "" : name.trim();
         if (membership.containsKey(uuid) || clean.length() < 3 || clean.length() > 24
@@ -150,7 +150,7 @@ public final class GuildSavedData extends SavedData {
         return guild;
     }
 
-    // ------------------------------------------------------------------ chefs de guilde & demandes de création
+    // ------------------------------------------------------------------ chefs des guildes & demandes de création
 
     public boolean isApprover(ServerPlayer player) { return approvers.containsKey(player.getUUID().toString()); }
     public Map<String, String> approvers() { return Collections.unmodifiableMap(approvers); }
@@ -178,15 +178,35 @@ public final class GuildSavedData extends SavedData {
     }
 
     /** Returns null when the request was registered, otherwise the reason of the refusal. */
-    public String submitRequest(ServerPlayer player, String name) {
+    /**
+     * Who owns this CitizenHibou number: the owner's UUID, Optional.empty() if the number is unknown,
+     * or null if the Hibou Postal mod cannot be queried.
+     */
+    public static Optional<UUID> owlOwner(MinecraftServer server, int owlNumber) {
+        try {
+            Class<?> registryClass = Class.forName("fr.citizen.hiboupostal.data.OwlPostData");
+            Object registry = registryClass.getMethod("get", MinecraftServer.class).invoke(null, server);
+            Object result = registryClass.getMethod("findByNumber", int.class).invoke(registry, owlNumber);
+            if (result instanceof Optional<?> optional && optional.isPresent() && optional.get() instanceof UUID id) return Optional.of(id);
+            return Optional.empty();
+        } catch (ReflectiveOperationException | LinkageError exception) {
+            return null;
+        }
+    }
+
+    public String submitRequest(ServerPlayer player, String name, int owl) {
         String uuid = player.getUUID().toString();
         String clean = name == null ? "" : name.trim();
         if (membership.containsKey(uuid)) return "Tu appartiens deja a une guilde.";
         if (requestOf(player) != null) return "Tu as deja une demande en attente (" + requestOf(player).guildName() + ").";
         if (clean.length() < 3 || clean.length() > 24) return "Le nom doit faire entre 3 et 24 caracteres.";
+        if (owl < 1) return "Indique ton numero de hibou pour que le chef des guildes puisse te contacter.";
+        Optional<UUID> owner = owlOwner(player.getServer(), owl);
+        if (owner != null && owner.isEmpty()) return "Numero de hibou n°" + owl + " inconnu.";
+        if (owner != null && !owner.get().equals(player.getUUID())) return "Le hibou n°" + owl + " n'est pas le tien : indique ton propre numero.";
         if (guilds.values().stream().anyMatch(g -> g.name.equalsIgnoreCase(clean))
             || requests.stream().anyMatch(r -> r.guildName().equalsIgnoreCase(clean))) return "Ce nom est deja pris ou deja demande.";
-        requests.add(new CreationRequest(UUID.randomUUID().toString(), uuid, player.getGameProfile().getName(), clean, System.currentTimeMillis()));
+        requests.add(new CreationRequest(UUID.randomUUID().toString(), uuid, player.getGameProfile().getName(), clean, owl, System.currentTimeMillis()));
         setDirty();
         return null;
     }
