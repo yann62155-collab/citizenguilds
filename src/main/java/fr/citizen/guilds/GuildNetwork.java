@@ -152,6 +152,52 @@ public final class GuildNetwork {
                 dungeon.setRewardJade(dungeon.rewardJade() + delta);
                 return ok("Recompense : " + dungeon.rewardJade() + " Jade par survivant.");
             }
+            case "admin_chef_add": {
+                if (arg.isBlank()) return fail("Indique le pseudo ou le numero de hibou du joueur.");
+                java.util.UUID id = null;
+                String name = null;
+                if (arg.matches("\\d{1,8}")) {
+                    java.util.Optional<java.util.UUID> owner = GuildSavedData.owlOwner(server, Integer.parseInt(arg));
+                    if (owner == null || owner.isEmpty()) return fail("Numero de hibou inconnu.");
+                    id = owner.get();
+                    ServerPlayer online = server.getPlayerList().getPlayer(id);
+                    if (online != null) name = online.getGameProfile().getName();
+                    else name = server.getProfileCache() == null ? null
+                        : server.getProfileCache().get(id).map(com.mojang.authlib.GameProfile::getName).orElse(null);
+                    if (name == null) name = "Hibou n°" + arg;
+                } else {
+                    ServerPlayer online = server.getPlayerList().getPlayerByName(arg);
+                    if (online != null) { id = online.getUUID(); name = online.getGameProfile().getName(); }
+                    else if (server.getProfileCache() != null) {
+                        var profile = server.getProfileCache().get(arg);
+                        if (profile.isPresent()) { id = profile.get().getId(); name = profile.get().getName(); }
+                    }
+                    if (id == null) return fail("Joueur inconnu : il doit etre deja venu sur le serveur.");
+                }
+                if (!data.addApprover(id.toString(), name)) return fail(name + " est deja chef des guildes.");
+                data.notify(server, id.toString(), "§6[Guildes] §fTu es maintenant §eChef des guildes§f : tu valides les demandes de creation (menu N > onglet Chef des guildes).");
+                return ok(name + " est maintenant chef des guildes.");
+            }
+            case "admin_chef_remove": {
+                String name = data.approvers().getOrDefault(arg, "?");
+                return data.removeApprover(arg) ? ok("Droit de chef des guildes retire a " + name + ".") : fail("Ce joueur n'est pas chef des guildes.");
+            }
+            case "admin_theme": {
+                int next = dungeon.forcedTheme() + 1;
+                if (next >= DungeonArena.THEME_COUNT) next = -1;
+                dungeon.setForcedTheme(next);
+                return ok("Theme des prochaines expeditions : " + (next < 0 ? "aleatoire" : DungeonArena.THEME_NAMES[next]) + ".");
+            }
+            case "admin_horn": {
+                int delta;
+                try { delta = Integer.parseInt(arg); } catch (NumberFormatException e) { return fail("Valeur invalide."); }
+                int r = Math.max(0, dungeon.hornRadius() + delta);
+                dungeon.setHornRadius(r);
+                return ok("Cor du Rift entendu " + (r == 0 ? "dans tout l'Overworld." : "jusqu'a " + r + " blocs."));
+            }
+            case "admin_horn_test":
+                RiftHorn.playTo(player);
+                return ok("Cor joue pour toi.");
             case "admin_disband":
                 return data.adminDisband(arg) ? ok("Guilde " + arg + " dissoute.") : fail("Guilde introuvable.");
             default: return fail("Action inconnue.");
@@ -208,10 +254,21 @@ public final class GuildNetwork {
             }
             root.add("requests", requests);
             JsonArray chefs = new JsonArray();
-            data.approvers().values().forEach(chefs::add);
+            data.approvers().forEach((uuid, name) -> {
+                JsonObject chef = new JsonObject();
+                chef.addProperty("uuid", uuid);
+                chef.addProperty("name", name);
+                chef.addProperty("online", DungeonService.online(server, uuid) != null);
+                chefs.add(chef);
+            });
             root.add("approvers", chefs);
         }
         root.add("dungeon", DungeonService.describe(server, guild));
+        if (player.hasPermissions(2)) {
+            DungeonData dd = DungeonData.get(server);
+            root.addProperty("themeLabel", dd.forcedTheme() < 0 ? "Aléatoire" : DungeonArena.THEME_NAMES[dd.forcedTheme()]);
+            root.addProperty("hornRadius", dd.hornRadius());
+        }
         root.addProperty("autoDepositItem", data.getAutoDepositItemId());
         if (guild == null) return root.toString();
 

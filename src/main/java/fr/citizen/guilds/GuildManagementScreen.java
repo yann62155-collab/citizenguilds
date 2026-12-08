@@ -106,6 +106,9 @@ public final class GuildManagementScreen extends Screen {
             case "members" -> {
                 if (hasGuild && bool(snapshot, "canManage")) hibouBox = box(cx, cy + 2, 110, "N° de hibou", hibouText, 8);
             }
+            case "chief" -> {
+                if (bool(snapshot, "isAdmin")) hibouBox = box(cx + 10, cy + 20, 170, "Pseudo ou n° de hibou", hibouText, 16);
+            }
             default -> { }
         }
         structureKey = structureKey();
@@ -159,7 +162,11 @@ public final class GuildManagementScreen extends Screen {
         boolean typing = (nameBox != null && nameBox.isFocused()) || (hibouBox != null && hibouBox.isFocused());
         if (!typing && ClientSetup.OPEN_GUILD.matches(keyCode, scanCode)) { onClose(); return true; }
         if (typing && (keyCode == 257 || keyCode == 335)) { // Enter submits the focused field
-            if (hibouBox != null && hibouBox.isFocused()) { if (tab.equals("members")) invite(); else submitName(); }
+            if (hibouBox != null && hibouBox.isFocused()) {
+                if (tab.equals("members")) invite();
+                else if (tab.equals("chief")) addChef();
+                else submitName();
+            }
             else if (nameBox != null && nameBox.isFocused()) submitName();
             return true;
         }
@@ -174,6 +181,14 @@ public final class GuildManagementScreen extends Screen {
         scroll = 0;
         confirmKey = "";
         rebuildWidgets();
+    }
+
+    private void addChef() {
+        if (hibouBox == null) return;
+        String v = hibouBox.getValue().trim();
+        if (v.isEmpty()) { localNotice("Saisis le pseudo ou le numero de hibou du joueur.", false); return; }
+        send("admin_chef_add", v);
+        hibouBox.setValue("");
     }
 
     private void invite() {
@@ -383,10 +398,41 @@ public final class GuildManagementScreen extends Screen {
         int x = px + 12, w = contentWidth(), y = top;
         JsonArray requests = arr(snapshot, "requests");
         JsonArray chefs = arr(snapshot, "approvers");
-        StringBuilder names = new StringBuilder();
-        for (JsonElement e : chefs) { if (names.length() > 0) names.append(", "); names.append(e.getAsString()); }
-        g.drawString(font, ellipsize("Chefs des guildes : " + (names.length() == 0 ? "aucun (les administrateurs valident)" : names), w), x, y + 2, MUTED, false);
-        y += 16;
+        if (bool(snapshot, "isAdmin")) {
+            // Administrators name and remove the chefs des guildes right here.
+            int chipRows = 1;
+            int cx = x + 10, cardH;
+            List<int[]> chipPos = new ArrayList<>();
+            for (JsonElement e : chefs) {
+                int cw = Math.min(150, font.width(str(e.getAsJsonObject(), "name", "?")) + 30);
+                if (cx + cw > x + w - 10) { cx = x + 10; chipRows++; }
+                chipPos.add(new int[]{cx, chipRows, cw});
+                cx += cw + 4;
+            }
+            cardH = 46 + Math.max(1, Math.min(chipRows, 3)) * 18;
+            card(g, x, y, w, cardH);
+            g.drawString(font, "CHEFS DES GUILDES", x + 10, y + 7, GOLD, false);
+            if (hibouBox != null) hibouBox.setY(y + 20);
+            button(g, x + 186, y + 20, 80, 18, "Nommer", true, mx, my, this::addChef);
+            g.drawString(font, ellipsize("Pseudo ou n° de hibou du joueur.", w - 280), x + 274, y + 25, MUTED, false);
+            if (chefs.isEmpty()) g.drawString(font, "Aucun : les administrateurs valident les demandes.", x + 10, y + 46, MUTED, false);
+            for (int i = 0; i < chefs.size(); i++) {
+                JsonObject c = chefs.get(i).getAsJsonObject();
+                int[] pos = chipPos.get(i);
+                if (pos[1] > 3) break;
+                int cy = y + 42 + (pos[1] - 1) * 18;
+                String uuid = str(c, "uuid", "");
+                String label = confirmLabel("chef" + uuid, (bool(c, "online") ? "● " : "○ ") + str(c, "name", "?") + " ✕");
+                button(g, pos[0], cy, pos[2], 16, ellipsize(label, pos[2] - 6), true, mx, my, RED_DARK,
+                    confirm("chef" + uuid, () -> send("admin_chef_remove", uuid)));
+            }
+            y += cardH + 6;
+        } else {
+            StringBuilder names = new StringBuilder();
+            for (JsonElement e : chefs) { if (names.length() > 0) names.append(", "); names.append(str(e.getAsJsonObject(), "name", "?")); }
+            g.drawString(font, ellipsize("Chefs des guildes : " + (names.length() == 0 ? "aucun" : names), w), x, y + 2, MUTED, false);
+            y += 16;
+        }
         sectionTitle(g, x, y, "DEMANDES DE CRÉATION (" + requests.size() + ")");
         y += 14;
         if (requests.isEmpty()) {
@@ -567,7 +613,7 @@ public final class GuildManagementScreen extends Screen {
     private void renderAdmin(GuiGraphics g, int mx, int my, int top, int bottom) {
         int x = px + 12, w = contentWidth(), y = top;
         JsonObject d = obj(snapshot, "dungeon");
-        card(g, x, y, w, 86);
+        card(g, x, y, w, 108);
         g.drawString(font, "DONJONS AUTOMATIQUES", x + 10, y + 7, GOLD, false);
         boolean auto = bool(d, "auto");
         button(g, x + 10, y + 20, 150, 18, "Auto : " + (auto ? "ACTIVÉE" : "DÉSACTIVÉE"), true, mx, my, auto ? 0xFF2E4A2A : RED_DARK, () -> send("admin_autospawn", ""));
@@ -586,10 +632,18 @@ public final class GuildManagementScreen extends Screen {
         String rw = num(d, "reward") + " Jade";
         g.drawString(font, rw, x + 272 - font.width(rw) / 2, y + 47, TEXT, false);
         button(g, x + 294, y + 43, 18, 16, "+", true, mx, my, () -> send("admin_reward", "1"));
-        g.drawString(font, ellipsize(dungeonSummary(d), w - 20), x + 10, y + 64, TEXT, false);
+        button(g, x + 10, y + 64, 200, 16, ellipsize("Thème : " + str(snapshot, "themeLabel", "Aléatoire"), 192), true, mx, my, () -> send("admin_theme", ""));
+        g.drawString(font, "Cor du Rift", x + 222, y + 68, MUTED, false);
+        button(g, x + 282, y + 64, 18, 16, "-", true, mx, my, () -> send("admin_horn", "-500"));
+        int horn = num(snapshot, "hornRadius");
+        String hr = horn <= 0 ? "Partout" : horn + " blocs";
+        g.drawString(font, hr, x + 334 - font.width(hr) / 2, y + 68, TEXT, false);
+        button(g, x + 368, y + 64, 18, 16, "+", true, mx, my, () -> send("admin_horn", "500"));
+        button(g, x + 392, y + 64, Math.min(60, w - 402), 16, "Tester", true, mx, my, () -> send("admin_horn_test", ""));
+        g.drawString(font, ellipsize(dungeonSummary(d), w - 20), x + 10, y + 86, TEXT, false);
         String note = str(d, "note", "");
-        g.drawString(font, ellipsize(note.isEmpty() ? "Zone : X ≥ " + num(d, "minX") + ", Z ≥ " + num(d, "minZ") + ", Y ≥ " + num(d, "minY") : "Recherche : " + note, w - 20), x + 10, y + 75, MUTED, false);
-        y += 92;
+        g.drawString(font, ellipsize(note.isEmpty() ? "Zone : X ≥ " + num(d, "minX") + ", Z ≥ " + num(d, "minZ") + ", Y ≥ " + num(d, "minY") : "Recherche : " + note, w - 20), x + 10, y + 97, MUTED, false);
+        y += 114;
         JsonArray guilds = arr(snapshot, "guilds");
         sectionTitle(g, x, y, "GUILDES (" + guilds.size() + ")");
         y += 14;
