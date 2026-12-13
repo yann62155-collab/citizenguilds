@@ -15,7 +15,7 @@ import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredItem;
 import net.neoforged.neoforge.registries.DeferredRegister;
 
-/** Bloc Citihub. Aucune recette vanilla : il ne se fabrique qu'a l'etabli de menuiserie (Citizen Menuiserie). */
+/** Citihub et Citizen Pilleur. Aucune recette vanilla : ils ne se fabriquent qu'a l'etabli de menuiserie (Citizen Menuiserie). */
 public final class CitihubRegistry {
     public static final DeferredRegister.Blocks BLOCKS = DeferredRegister.createBlocks(CitizenGuilds.MOD_ID);
     public static final DeferredRegister.Items ITEMS = DeferredRegister.createItems(CitizenGuilds.MOD_ID);

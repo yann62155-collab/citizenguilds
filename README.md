@@ -100,7 +100,7 @@ Dès qu'un Citihub est posé, une **zone protégée** couvre la base plus **10 b
 3. Si un défenseur casse le pilleur avant la fin, le pillage échoue.
 4. Sinon la protection est **corrompue pendant 30 minutes** : la base peut être pillée. Elle se restaure ensuite d'elle-même et ne peut plus être pillée pendant **2 heures**.
 
-Le Citihub lui-même ne peut jamais être cassé par une autre guilde. Le Citizen Pilleur s'obtient par `/give` (aucune recette pour l'instant).
+Le Citihub lui-même ne peut jamais être cassé par une autre guilde. Le Citizen Pilleur se fabrique uniquement à l'établi de menuiserie (Citizen Menuiserie 1.3.0 ou plus) : 8 bûches de chêne noir, 4 obsidiennes, 6 lingots de fer, 2 perles de l'Ender.
 
 ### Réglages (admin, aussi dans l'onglet Admin du menu N)
 - `/guild pillage info` : réglages et état de sa base.
