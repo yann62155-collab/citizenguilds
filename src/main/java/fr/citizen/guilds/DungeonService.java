@@ -5,6 +5,7 @@ import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.levelgen.Heightmap;
@@ -146,9 +147,22 @@ public final class DungeonService {
         ServerLevel overworld = server.overworld();
         BlockPos exit = exitPosition(overworld, site);
         if (dungeon != null) {
+            // Jade left on the ground in the dungeon is not lost: it goes to the expedition guild's reserve.
+            GuildSavedData guilds = GuildSavedData.get(server);
+            int saved = 0;
+            for (net.minecraft.world.entity.item.ItemEntity item : dungeon.getEntitiesOfClass(
+                    net.minecraft.world.entity.item.ItemEntity.class, DungeonArena.bounds())) {
+                ItemStack stack = item.getItem();
+                if (!stack.is(CitizenJadeItems.RAW_JADE.get())) continue;
+                int count = stack.getCount();
+                ItemStack copy = stack.copy();
+                if (guilds.depositToGuild(session.guildId(), copy, "Expedition")) { saved += count; item.discard(); }
+            }
+            if (saved > 0) broadcast(server, "§7[Donjon] " + saved + " Jade restee(s) au sol rejoint la reserve de la guilde " + guildName + ".");
             for (ServerPlayer player : java.util.List.copyOf(dungeon.players())) {
                 if (player.hasPermissions(2) && !session.isParticipant(player.getUUID().toString())) continue;
                 player.teleportTo(overworld, exit.getX() + 0.5D, exit.getY(), exit.getZ() + 0.5D, player.getYRot(), player.getXRot());
+                DungeonEvents.grantPendingReward(player);
             }
         }
         session.end();

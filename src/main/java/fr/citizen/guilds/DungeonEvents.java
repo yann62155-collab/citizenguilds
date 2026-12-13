@@ -64,18 +64,14 @@ public final class DungeonEvents {
     public static void onPlayerLogin(PlayerEvent.PlayerLoggedInEvent event) {
         if (!(event.getEntity() instanceof ServerPlayer player)) return;
         DungeonSessionData session = DungeonSessionData.get(player.getServer());
-        int pendingJade = session.claimPendingReward(player.getUUID().toString());
-        if (pendingJade > 0) {
-            ItemStack reward = new ItemStack(CitizenJadeItems.RAW_JADE.get(), pendingJade);
-            if (!player.getInventory().add(reward)) player.drop(reward, false);
-            player.sendSystemMessage(Component.literal("§a[Donjon] Recompense de reconnexion : " + pendingJade + " minerai(s) de Pierre de Jade."));
+        if (player.serverLevel().dimension().equals(CitizenDimensions.DUNGEON)) {
+            if (session.active() && session.isParticipant(player.getUUID().toString()) && !session.isEliminated(player.getUUID().toString())) return;
+            var overworld = player.getServer().overworld();
+            BlockPos spawn = overworld.getSharedSpawnPos();
+            player.teleportTo(overworld, spawn.getX() + 0.5D, spawn.getY(), spawn.getZ() + 0.5D, player.getYRot(), player.getXRot());
+            player.sendSystemMessage(Component.literal("§e[Donjon] La session n'est plus accessible. Tu as ete renvoye au spawn."));
         }
-        if (!player.serverLevel().dimension().equals(CitizenDimensions.DUNGEON)) return;
-        if (session.active() && session.isParticipant(player.getUUID().toString()) && !session.isEliminated(player.getUUID().toString())) return;
-        var overworld = player.getServer().overworld();
-        BlockPos spawn = overworld.getSharedSpawnPos();
-        player.teleportTo(overworld, spawn.getX() + 0.5D, spawn.getY(), spawn.getZ() + 0.5D, player.getYRot(), player.getXRot());
-        player.sendSystemMessage(Component.literal("§e[Donjon] La session n'est plus accessible. Tu as ete renvoye au spawn."));
+        grantPendingReward(player);
     }
 
     @SubscribeEvent
@@ -312,6 +308,26 @@ public final class DungeonEvents {
         if (level.addFreshEntity(mob)) ids.add(mob.getUUID().toString());
     }
 
+    /**
+     * Hands over the Jade won in an expedition, only once the player is back on the surface.
+     * Full inventory: the rest goes to the guild reserve, otherwise it is dropped at the player's feet.
+     */
+    public static void grantPendingReward(ServerPlayer player) {
+        if (player.serverLevel().dimension().equals(CitizenDimensions.DUNGEON)) return;
+        DungeonSessionData session = DungeonSessionData.get(player.getServer());
+        int jade = session.claimPendingReward(player.getUUID().toString());
+        if (jade <= 0) return;
+        ItemStack reward = new ItemStack(CitizenJadeItems.RAW_JADE.get(), jade);
+        player.getInventory().add(reward);
+        String where = "dans ton inventaire";
+        if (!reward.isEmpty()) {
+            int left = reward.getCount();
+            if (GuildSavedData.get(player.getServer()).deposit(player, reward)) where = "(" + left + " dans la reserve de ta guilde, inventaire plein)";
+            else { player.drop(reward, false); where = "(" + left + " a tes pieds, inventaire plein)"; }
+        }
+        player.sendSystemMessage(Component.literal("§a[Donjon] Recompense recue : " + jade + " minerai(s) de Pierre de Jade " + where + "."));
+    }
+
     private static void completeVictory(MinecraftServer server, DungeonSessionData session) {
         session.finish(true);
         ServerLevel dungeonLevel = server.getLevel(CitizenDimensions.DUNGEON);
@@ -324,12 +340,8 @@ public final class DungeonEvents {
             session.addPendingReward(uuid, jadeReward);
             ServerPlayer player = server.getPlayerList().getPlayer(UUID.fromString(uuid));
             if (player == null) continue;
-            int jade = session.claimPendingReward(uuid);
-            if (jade > 0) {
-                ItemStack reward = new ItemStack(CitizenJadeItems.RAW_JADE.get(), jade);
-                if (!player.getInventory().add(reward)) player.drop(reward, false);
-            }
-            player.sendSystemMessage(Component.literal("§a[Donjon] Victoire ! Recompense : " + jade + " minerai(s) de Pierre de Jade."));
+            player.sendSystemMessage(Component.literal("§a[Donjon] Victoire ! Recompense : " + jadeReward
+                + " minerai(s) de Pierre de Jade, remis a la sortie du donjon."));
             rewarded++;
         }
         String[] bossNames = {"Chevalier noir", "Chevalier rouge", "Chevalier violet", "Moine noir"};
