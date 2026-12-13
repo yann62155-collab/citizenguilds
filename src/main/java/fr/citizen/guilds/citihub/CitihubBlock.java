@@ -66,6 +66,8 @@ public class CitihubBlock extends BaseEntityBlock {
     protected void onRemove(BlockState state, Level level, BlockPos pos, BlockState newState, boolean moved) {
         if (!state.is(newState.getBlock()) && !level.isClientSide() && level.getBlockEntity(pos) instanceof CitihubBlockEntity be)
             be.onBroken();
+        if (!state.is(newState.getBlock()) && !level.isClientSide() && level.getServer() != null)
+            CitihubClaims.get(level.getServer()).remove(level, pos);
         super.onRemove(state, level, pos, newState, moved);
     }
 }

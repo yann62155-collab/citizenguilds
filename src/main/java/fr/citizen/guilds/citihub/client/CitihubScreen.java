@@ -122,6 +122,12 @@ public class CitihubScreen extends Screen {
         super.render(g, mx, my, pt);
         String guild = data.get("guild").getAsString();
         g.drawCenteredString(font, "✦ Citihub" + (guild.isBlank() ? "" : " — " + guild) + " ✦", left + W / 2, top + 9, GOLD);
+        String protection = data.has("protection") ? data.get("protection").getAsString() : "";
+        if (!protection.isEmpty()) {
+            int color = protection.startsWith("✔") ? 0xFF8FD47A : protection.startsWith("⚠") ? 0xFFFFB347 : 0xFFFF7A6A;
+            String shown = font.width(protection) > W - 20 ? font.plainSubstrByWidth(protection, W - 26) + "…" : protection;
+            g.drawCenteredString(font, shown, left + W / 2, top + H + 6, color);
+        }
         String msg = data.get("message").getAsString();
         if (!msg.isEmpty()) {
             boolean good = msg.startsWith("+");

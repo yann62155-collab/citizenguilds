@@ -88,3 +88,21 @@ Tout cela est aussi disponible dans l'onglet **Admin** du menu (touche N).
 - `/guild chef add <joueur>` / `/guild chef remove <joueur>` (OP 2) : donner ou retirer le droit (fonctionne aussi pour un joueur hors ligne déjà venu sur le serveur).
 - `/guild chef list` : liste des chefs des guildes.
 - Sans menu (joueurs Bedrock) : `/guild demandes`, `/guild demande accepter <guilde>`, `/guild demande refuser <guilde>`, `/guild demande annuler`.
+
+
+## Protection des bases et pillage
+
+Dès qu'un Citihub est posé, une **zone protégée** couvre la base plus **10 blocs** autour (sur toute la hauteur). Dans cette zone, seuls les membres de la guilde (et les admins) peuvent casser, poser, ouvrir les coffres et portes, utiliser des seaux ou toucher aux cadres et porte-armures. Les explosions n'y détruisent rien.
+
+### Piller une base
+1. Un joueur d'une autre guilde pose un **Citizen Pilleur** (`citizenguilds:citizenpilleur`) juste à côté du Citihub (2 blocs maximum).
+2. Une barre de progression de **2 minutes** apparaît pour les membres de la guilde attaquée et les joueurs proches : c'est la corruption de la protection.
+3. Si un défenseur casse le pilleur avant la fin, le pillage échoue.
+4. Sinon la protection est **corrompue pendant 30 minutes** : la base peut être pillée. Elle se restaure ensuite d'elle-même et ne peut plus être pillée pendant **2 heures**.
+
+Le Citihub lui-même ne peut jamais être cassé par une autre guilde. Le Citizen Pilleur s'obtient par `/give` (aucune recette pour l'instant).
+
+### Réglages (admin, aussi dans l'onglet Admin du menu N)
+- `/guild pillage info` : réglages et état de sa base.
+- `/guild pillage zone <blocs>`, `/guild pillage timer <secondes>`, `/guild pillage duree <minutes>`, `/guild pillage delai <minutes>`.
+- `/guild pillage restaurer <guilde>` : annule un pillage et rétablit la protection.

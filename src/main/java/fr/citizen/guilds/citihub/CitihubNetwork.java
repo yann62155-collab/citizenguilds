@@ -99,6 +99,7 @@ public final class CitihubNetwork {
         o.addProperty("manage", be.canManage(p));
         o.addProperty("phase", be.phase);
         o.addProperty("progress", be.progressText());
+        o.addProperty("protection", be.protectionText());
         o.addProperty("message", message == null ? "" : message);
         if (be.type == null) {
             JsonArray bases = new JsonArray();

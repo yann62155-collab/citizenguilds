@@ -29,6 +29,13 @@ public final class CitihubRegistry {
     public static final DeferredItem<BlockItem> CITIHUB_ITEM = ITEMS.register("citihub",
             () -> new BlockItem(CITIHUB.get(), new Item.Properties().stacksTo(1).rarity(Rarity.EPIC)));
 
+    public static final DeferredBlock<PilleurBlock> PILLEUR = BLOCKS.register("citizenpilleur",
+            () -> new PilleurBlock(BlockBehaviour.Properties.of().mapColor(MapColor.COLOR_PURPLE)
+                    .strength(25.0F, 1200.0F).sound(SoundType.LODESTONE).lightLevel(s -> 7).noLootTable()));
+
+    public static final DeferredItem<BlockItem> PILLEUR_ITEM = ITEMS.register("citizenpilleur",
+            () -> new BlockItem(PILLEUR.get(), new Item.Properties().stacksTo(16).rarity(Rarity.RARE)));
+
     @SuppressWarnings("DataFlowIssue")
     public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<CitihubBlockEntity>> CITIHUB_BE =
             BLOCK_ENTITIES.register("citihub", () -> BlockEntityType.Builder.of(CitihubBlockEntity::new, CITIHUB.get()).build(null));

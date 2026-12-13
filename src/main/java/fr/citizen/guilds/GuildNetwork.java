@@ -198,6 +198,22 @@ public final class GuildNetwork {
             case "admin_horn_test":
                 RiftHorn.playTo(player);
                 return ok("Cor joue pour toi.");
+            case "admin_pillage": {
+                // arg = "reglage:delta", ex. "radius:1", "timer:-30"
+                String[] kv = arg.split(":");
+                int delta;
+                try { delta = Integer.parseInt(kv[1]); } catch (Exception e) { return fail("Valeur invalide."); }
+                fr.citizen.guilds.citihub.CitihubClaims claims = fr.citizen.guilds.citihub.CitihubClaims.get(server);
+                switch (kv[0]) {
+                    case "radius" -> claims.setRadius(claims.radius() + delta);
+                    case "timer" -> claims.setRaidSeconds(claims.raidSeconds() + delta);
+                    case "duree" -> claims.setCorruptionMinutes(claims.corruptionMinutes() + delta);
+                    case "delai" -> claims.setCooldownMinutes(claims.cooldownMinutes() + delta);
+                    default -> { return fail("Reglage inconnu."); }
+                }
+                return ok("Pillage : zone " + claims.radius() + " blocs, corruption " + claims.raidSeconds() + " s, protection coupee "
+                    + claims.corruptionMinutes() + " min, delai " + claims.cooldownMinutes() + " min.");
+            }
             case "admin_disband":
                 return data.adminDisband(arg) ? ok("Guilde " + arg + " dissoute.") : fail("Guilde introuvable.");
             default: return fail("Action inconnue.");
@@ -269,8 +285,16 @@ public final class GuildNetwork {
             root.addProperty("themeLabel", dd.forcedTheme() < 0 ? "Aléatoire" : DungeonArena.THEME_NAMES[dd.forcedTheme()]);
             root.addProperty("hornRadius", dd.hornRadius());
         }
+        fr.citizen.guilds.citihub.CitihubClaims claims = fr.citizen.guilds.citihub.CitihubClaims.get(server);
+        JsonObject pillage = new JsonObject();
+        pillage.addProperty("radius", claims.radius());
+        pillage.addProperty("timer", claims.raidSeconds());
+        pillage.addProperty("duree", claims.corruptionMinutes());
+        pillage.addProperty("delai", claims.cooldownMinutes());
+        root.add("pillage", pillage);
         root.addProperty("autoDepositItem", data.getAutoDepositItemId());
         if (guild == null) return root.toString();
+        root.addProperty("baseStatus", claims.status(claims.ofGuild(guild.id), server.overworld().getGameTime()));
 
         String self = player.getUUID().toString();
         root.addProperty("name", guild.name);

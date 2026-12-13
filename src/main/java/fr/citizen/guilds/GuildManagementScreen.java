@@ -378,6 +378,14 @@ public final class GuildManagementScreen extends Screen {
         g.drawString(font, ellipsize(dungeonSummary(d), w - 120), x + 10, y + 23, TEXT, false);
         button(g, x + w - 100, y + 11, 90, 18, "Voir le donjon", true, mx, my, () -> switchTab("dungeon"));
         y += 48;
+        String base = str(snapshot, "baseStatus", "");
+        if (!base.isEmpty()) {
+            card(g, x, y, w, 30);
+            g.drawString(font, "BASE", x + 10, y + 11, GOLD, false);
+            int bc = base.startsWith("✔") ? GREEN : base.startsWith("⚠") ? 0xFFFFB347 : base.startsWith("✖") ? RED : MUTED;
+            g.drawString(font, ellipsize(base, w - 60), x + 46, y + 11, bc, false);
+            y += 36;
+        }
         boolean leader = bool(snapshot, "isLeader");
         card(g, x, y, w, 48);
         g.drawString(font, leader ? "RENOMMER LA GUILDE" : "TA GUILDE", x + 10, y + 7, GOLD, false);
@@ -644,6 +652,15 @@ public final class GuildManagementScreen extends Screen {
         String note = str(d, "note", "");
         g.drawString(font, ellipsize(note.isEmpty() ? "Zone : X ≥ " + num(d, "minX") + ", Z ≥ " + num(d, "minZ") + ", Y ≥ " + num(d, "minY") : "Recherche : " + note, w - 20), x + 10, y + 97, MUTED, false);
         y += 114;
+        JsonObject pil = obj(snapshot, "pillage");
+        card(g, x, y, w, 26);
+        g.drawString(font, "PILLAGE", x + 8, y + 9, GOLD, false);
+        int sx = x + 58, step = Math.max(108, (w - 66) / 4);
+        sx = pillageSetting(g, mx, my, sx, y + 5, "Zone", num(pil, "radius") + " b", "radius", 1, step);
+        sx = pillageSetting(g, mx, my, sx, y + 5, "Timer", num(pil, "timer") + " s", "timer", 30, step);
+        sx = pillageSetting(g, mx, my, sx, y + 5, "Coupée", num(pil, "duree") + " min", "duree", 5, step);
+        pillageSetting(g, mx, my, sx, y + 5, "Délai", num(pil, "delai") + " min", "delai", 30, step);
+        y += 32;
         JsonArray guilds = arr(snapshot, "guilds");
         sectionTitle(g, x, y, "GUILDES (" + guilds.size() + ")");
         y += 14;
@@ -665,6 +682,17 @@ public final class GuildManagementScreen extends Screen {
     }
 
     // ------------------------------------------------------------------ widgets
+
+    /** Reglage du pillage : libelle, [-] valeur [+]. Retourne la position x suivante. */
+    private int pillageSetting(GuiGraphics g, int mx, int my, int x, int y, String label, String value, String key, int delta, int step) {
+        g.drawString(font, label, x, y + 4, MUTED, false);
+        int bx = x + font.width(label) + 4;
+        button(g, bx, y, 14, 16, "-", true, mx, my, () -> send("admin_pillage", key + ":" + (-delta)));
+        int vw = Math.max(40, font.width(value) + 6);
+        g.drawString(font, value, bx + 16 + (vw - font.width(value)) / 2, y + 4, TEXT, false);
+        button(g, bx + 18 + vw, y, 14, 16, "+", true, mx, my, () -> send("admin_pillage", key + ":" + delta));
+        return x + step;
+    }
 
     private void button(GuiGraphics g, int x, int y, int w, int h, String label, boolean enabled, int mx, int my, Runnable action) {
         button(g, x, y, w, h, label, enabled, mx, my, 0, action);

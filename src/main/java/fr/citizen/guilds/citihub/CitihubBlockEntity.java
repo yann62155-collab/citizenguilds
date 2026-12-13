@@ -78,6 +78,7 @@ public class CitihubBlockEntity extends BlockEntity {
         g.log(player.getGameProfile().getName() + " a posé le Citihub de la guilde.");
         data.setDirty();
         setChanged();
+        syncClaim();
         player.displayClientMessage(Component.literal("Citihub posé pour la guilde " + g.name
                 + ". Ouvrez-le (clic droit) pour choisir votre base. L'entrée fera face à cette direction.").withStyle(ChatFormatting.GOLD), false);
     }
@@ -128,6 +129,7 @@ public class CitihubBlockEntity extends BlockEntity {
         String problem = checkArea(t);
         if (problem != null) return problem;
         type = t;
+        syncClaim();
         phase = PHASE_CLEARING;
         clearCursor = 0;
         layerStart = 0;
@@ -175,6 +177,7 @@ public class CitihubBlockEntity extends BlockEntity {
         GuildSavedData.Guild g = guild();
         if (g != null) { g.citihub = level.dimension().location() + ";" + worldPosition.getX() + ";" + worldPosition.getY() + ";" + worldPosition.getZ(); g.log(p.getGameProfile().getName() + " a annulé la construction."); GuildSavedData.get(level.getServer()).setDirty(); }
         type = null;
+        syncClaim();
         phase = PHASE_NONE;
         placed = new BitSet();
         waitingFor.clear();
@@ -245,6 +248,7 @@ public class CitihubBlockEntity extends BlockEntity {
     void serverTick() {
         if (!(level instanceof ServerLevel sl)) return;
         ticks++;
+        if (ticks % 100 == 1) syncClaim();
         if (previewTicks > 0) { previewTicks--; if (previewTicks % 10 == 0) drawPreview(sl); }
         if (type == null) return;
         if (phase == PHASE_CLEARING) clearStep(sl);
@@ -367,6 +371,33 @@ public class CitihubBlockEntity extends BlockEntity {
         // entree
         BlockPos door = CitihubWorld.worldPos(worldPosition, 0, 0, plan.maxZ(), rotation);
         sl.sendParticles(ParticleTypes.FLAME, door.getX() + 0.5, door.getY() + 0.5, door.getZ() + 0.5, 6, 0.2, 0.4, 0.2, 0);
+    }
+
+    // ================================================================== zone protegee
+
+    /** Declare (ou met a jour) la zone protegee : emprise de la base choisie, sinon le Citihub seul. */
+    void syncClaim() {
+        if (!(level instanceof ServerLevel sl) || guildId.isBlank()) return;
+        CitihubClaims claims = CitihubClaims.get(sl.getServer());
+        GuildSavedData.Guild g = guild();
+        if (g == null) { claims.remove(sl, worldPosition); return; }
+        int minX = worldPosition.getX(), maxX = minX, minZ = worldPosition.getZ(), maxZ = minZ;
+        if (type != null) {
+            BasePlan plan = CitihubWorld.resolve(type).plan();
+            for (int x : new int[]{plan.minX(), plan.maxX()})
+                for (int z : new int[]{plan.minZ(), plan.maxZ()}) {
+                    BlockPos wp = CitihubWorld.worldPos(worldPosition, x, 0, z, rotation);
+                    minX = Math.min(minX, wp.getX()); maxX = Math.max(maxX, wp.getX());
+                    minZ = Math.min(minZ, wp.getZ()); maxZ = Math.max(maxZ, wp.getZ());
+                }
+        }
+        claims.upsert(sl, worldPosition, g.id, g.name, minX, minZ, maxX, maxZ);
+    }
+
+    String protectionText() {
+        if (!(level instanceof ServerLevel sl)) return "";
+        CitihubClaims claims = CitihubClaims.get(sl.getServer());
+        return claims.status(claims.at(sl, worldPosition), sl.getServer().overworld().getGameTime());
     }
 
     // ================================================================== utilitaires
